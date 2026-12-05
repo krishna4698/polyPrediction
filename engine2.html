@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>polyPrediction — Engine, file by file</title>
+<style>
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @page { size: A4; margin: 14mm; }
+  html { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: #1f2937; }
+  body { margin: 0; line-height: 1.48; font-size: 12px; }
+  h1 { font-size: 24px; margin: 0 0 2px; color: #0f172a; }
+  h1 .accent { color: #16a34a; }
+  .sub { color: #64748b; font-size: 12.5px; margin-bottom: 14px; }
+  h2 { font-size: 15.5px; margin: 22px 0 7px; padding-left: 10px; border-left: 4px solid #16a34a; color: #0f172a; }
+  h2 .fname { font-family: Consolas, monospace; font-size: 13px; color: #15803d; }
+  h3 { font-size: 12px; margin: 13px 0 5px; color: #15803d; text-transform: uppercase; letter-spacing: .04em; }
+  p { margin: 5px 0; }
+  code { font-family: "Consolas", ui-monospace, monospace; background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 11px; }
+  pre { background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: 10.5px; line-height: 1.5; margin: 9px 0; }
+  pre .c { color: #7c8aa5; } pre .k { color: #93c5fd; } pre .s { color: #86efac; } pre .f { color: #fca5a5; } pre .n { color: #fcd34d; }
+  .fig { border: 1px solid #e2e8f0; border-radius: 10px; background: #fbfdff; padding: 10px; margin: 11px 0; text-align: center; }
+  .fig figcaption { color: #64748b; font-size: 10.5px; margin-top: 5px; }
+  .note { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 8px 11px; margin: 10px 0; font-size: 11.5px; }
+  .note b { color: #15803d; }
+  .warn { background: #fffbeb; border: 1px solid #fde68a; } .warn b { color: #b45309; }
+  .bug { background: #fef2f2; border: 1px solid #fecaca; } .bug b { color: #dc2626; }
+  table { border-collapse: collapse; width: 100%; margin: 9px 0; font-size: 11.5px; }
+  th, td { border: 1px solid #e2e8f0; padding: 5px 8px; text-align: left; vertical-align: top; }
+  th { background: #f8fafc; color: #0f172a; }
+  ol.ann { margin: 8px 0; padding-left: 20px; } ol.ann li { margin: 4px 0; }
+  .pill { display: inline-block; border-radius: 999px; padding: 0 7px; font-size: 10px; font-weight: 700; color: #fff; }
+  .mint { background: #7c3aed; } .direct { background: #2172e5; } .merge { background: #d97706; }
+  .pagebreak { page-break-before: always; }
+  svg { max-width: 100%; height: auto; }
+  .lbl { font-family: Consolas, monospace; color: #15803d; }
+</style>
+</head>
+<body>
+
+<h1>The <span class="accent">Engine</span>, file by file</h1>
+<div class="sub">polyPrediction · <span class="lbl">apps/engine/src</span> · an exhaustive walkthrough of every file, function and edge case</div>
+
+<p>This document goes through the engine <b>one file at a time</b>: how it builds and boots, then <span class="lbl">index.ts → consumer.ts → manager.ts → orderbook.ts → executor.ts</span>, with the real code annotated line-group by line-group, the tricky decisions called out, and the edge cases each one handles (or doesn't).</p>
+
+<h2>0 · How it builds &amp; runs</h2>
+<p>The engine is a tiny ESM TypeScript project. Two things about the setup shape all the code:</p>
+<table>
+  <tr><th>Setting</th><th>Effect on the code</th></tr>
+  <tr><td><code>"type": "module"</code> + <code>module: nodenext</code></td><td>It's <b>native ESM</b>. That's why imports end in <code>.js</code> (<code>./consumer.js</code>) even though the source is <code>.ts</code>, and why <code>index.ts</code> can use <b>top-level <code>await</code></b>.</td></tr>
+  <tr><td><code>verbatimModuleSyntax</code> + <code>isolatedModules</code></td><td>Type-only imports must say <code>import type</code> (e.g. <code>type TradeResult</code>) — each file is compiled in isolation.</td></tr>
+  <tr><td><code>strict</code></td><td>Non-null assertions (<code>arr[0]!</code>) appear in the book because index access is typed as possibly-undefined.</td></tr>
+  <tr><td>deps: <code>ioredis</code>, <code>db</code></td><td>Only Redis and the shared Prisma package. No web framework — this process never listens on a port.</td></tr>
+  <tr><td>scripts: <code>tsc -b</code> → <code>node dist/index.js</code></td><td>Compiles <code>src</code> → <code>dist</code>, then runs. Configured by two env vars: <code>REDIS_HOST</code>, <code>REDIS_PORT</code>.</td></tr>
+</table>
+
+<h2>1 · <span class="fname">index.ts</span> — boot</h2>
+<pre><span class="k">import</span> { Redis } <span class="k">from</span> <span class="s">"ioredis"</span>;
+<span class="k">import</span> { ensureConsumerGroup, startConsumer } <span class="k">from</span> <span class="s">"./consumer.js"</span>;
+
+<span class="k">const</span> redis = <span class="k">new</span> <span class="f">Redis</span>({
+  host: process.env.<span class="n">REDIS_HOST</span> ?? <span class="s">"localhost"</span>,
+  port: <span class="f">parseInt</span>(process.env.<span class="n">REDIS_PORT</span> ?? <span class="s">"6379"</span>, 10),
+});
+
+redis.<span class="f">on</span>(<span class="s">"connect"</span>, () =&gt; console.<span class="f">log</span>(<span class="s">"Connected to Redis"</span>));
+redis.<span class="f">on</span>(<span class="s">"error"</span>,   (err) =&gt; console.<span class="f">error</span>(<span class="s">"Redis error:"</span>, err));
+
+<span class="k">await</span> <span class="f">ensureConsumerGroup</span>(redis);   <span class="c">// make sure the stream + group exist</span>
+<span class="k">await</span> <span class="f">startConsumer</span>(redis);         <span class="c">// never returns — runs the read loop forever</span></pre>
+<ol class="ann">
+  <li><b>One Redis client is created here</b> and passed down. This same connection is the one that will block on <code>XREADGROUP</code>. (The publisher gets its <i>own</i> client later — see §2.)</li>
+  <li><b>Top-level <code>await</code></b> is legal because this is ESM. <code>ensureConsumerGroup</code> must finish before the loop starts, or the first read could hit a missing group.</li>
+  <li><code>startConsumer</code> contains a <code>while (true)</code>, so the last line never resolves — the process stays alive as the engine.</li>
+  <li>Connection problems are only logged; ioredis auto-reconnects and re-queues commands under the hood.</li>
+</ol>
+
+<h2>2 · <span class="fname">consumer.ts</span> — the read loop</h2>
+
+<h3>Consumer-group bootstrap</h3>
+<pre><span class="k">const</span> GROUP = <span class="s">"engine-group"</span>, CONSUMER = <span class="s">"engine-1"</span>;
+
+<span class="k">export async function</span> <span class="f">ensureConsumerGroup</span>(redis) {
+  <span class="k">try</span> {
+    <span class="k">await</span> redis.<span class="f">xgroup</span>(<span class="s">"CREATE"</span>, <span class="s">"orders"</span>, GROUP, <span class="s">"0"</span>, <span class="s">"MKSTREAM"</span>);
+  } <span class="k">catch</span> (err) {
+    <span class="k">if</span> (err.message.<span class="f">includes</span>(<span class="s">"BUSYGROUP"</span>)) { <span class="c">/* already exists — fine */</span> }
+    <span class="k">else throw</span> err;
+  }
+}</pre>
+<ol class="ann">
+  <li><code>MKSTREAM</code> creates the <code>orders</code> stream if it doesn't exist yet, so the engine can start <i>before</i> the API ever pushes an order.</li>
+  <li>Start id <code>"0"</code> means "this group begins at the very start of the stream." With <code>&gt;</code> in the read (below), that only matters for the first run.</li>
+  <li>Re-running is safe: a second <code>CREATE</code> throws <code>BUSYGROUP</code>, which is caught and ignored — idempotent boot.</li>
+</ol>
+
+<h3>The loop</h3>
+<pre><span class="k">export async function</span> <span class="f">startConsumer</span>(redis) {
+  <span class="k">const</span> manager = <span class="k">new</span> <span class="f">OrderBookManager</span>();
+  <span class="k">const</span> publisher = <span class="k">new</span> <span class="f">Redis</span>({ host, port });     <span class="c">// SECOND connection</span>
+
+  <span class="k">while</span> (<span class="k">true</span>) {
+    <span class="k">try</span> {
+      <span class="k">const</span> streams = <span class="k">await</span> redis.<span class="f">xreadgroup</span>(
+        <span class="s">"GROUP"</span>, GROUP, CONSUMER,
+        <span class="s">"COUNT"</span>, <span class="s">"10"</span>, <span class="s">"BLOCK"</span>, <span class="s">"5000"</span>,
+        <span class="s">"STREAMS"</span>, <span class="s">"orders"</span>, <span class="s">"&gt;"</span>);
+      <span class="k">if</span> (!streams) <span class="k">continue</span>;                        <span class="c">// 5s passed, nothing new</span>
+
+      <span class="k">for</span> (<span class="k">const</span> [, messages] <span class="k">of</span> streams)
+        <span class="k">for</span> (<span class="k">const</span> [messageId, fields] <span class="k">of</span> messages) {
+          <span class="k">const</span> data = <span class="f">parseFields</span>(fields);
+          <span class="k">if</span> (!data) { <span class="k">await</span> redis.<span class="f">xack</span>(<span class="s">"orders"</span>, GROUP, messageId); <span class="k">continue</span>; }
+
+          <span class="k">const</span> raw = { ...data, price: +data.price, quantity: +data.quantity,
+                       timestamp: Date.<span class="f">now</span>() };
+          <span class="k">const</span> trades = <span class="k">await</span> manager.<span class="f">processOrder</span>(raw);   <span class="c">// MATCH</span>
+          <span class="k">if</span> (trades.length) <span class="k">await</span> <span class="f">executeTrades</span>(trades);   <span class="c">// SETTLE</span>
+          <span class="k">await</span> redis.<span class="f">xack</span>(<span class="s">"orders"</span>, GROUP, messageId);       <span class="c">// ACK</span>
+          <span class="k">await</span> <span class="f">publishUpdates</span>(publisher, raw.marketId, trades); <span class="c">// ANNOUNCE</span>
+        }
+    } <span class="k">catch</span> (err) {
+      console.<span class="f">error</span>(err);
+      <span class="k">await</span> <span class="k">new</span> Promise((r) =&gt; <span class="f">setTimeout</span>(r, 1000));  <span class="c">// backoff, then retry</span>
+    }
+  }
+}</pre>
+<table>
+  <tr><th>Line / arg</th><th>What &amp; why</th></tr>
+  <tr><td><code>new Redis()</code> publisher</td><td>The <code>redis</code> arg is about to sit on a <b>blocking</b> <code>XREADGROUP</code> for up to 5s; a blocked connection can't also <code>PUBLISH</code>. So a dedicated publisher connection is created.</td></tr>
+  <tr><td><code>COUNT 10</code></td><td>Take up to 10 orders per read, then process them one by one in the inner loop.</td></tr>
+  <tr><td><code>BLOCK 5000</code></td><td>If the stream is empty, wait up to 5s instead of busy-spinning; returns <code>null</code> → <code>continue</code>.</td></tr>
+  <tr><td><code>STREAMS orders &gt;</code></td><td><code>&gt;</code> = "only messages never delivered to this group." New work only.</td></tr>
+  <tr><td>nested <code>for…of</code></td><td>ioredis returns <code>[[streamName, [[id, [k,v,…]], …]]]</code> — the outer loop is per-stream, the inner is per-message.</td></tr>
+  <tr><td><code>Date.now()</code> at ingestion</td><td>The order's <b>timestamp is stamped here</b>, not at API time — it's the tie-breaker for price-time priority, so "arrival at the engine" is the fair clock.</td></tr>
+  <tr><td>ack <b>after</b> settle</td><td>Ordering is deliberate: match → settle → <b>then</b> ack. If the engine dies before the ack, Redis will redeliver the order (at-least-once).</td></tr>
+  <tr><td><code>catch</code> + 1s sleep</td><td>Any error (DB down, bad message) is logged and the loop pauses 1s so it doesn't hot-spin on a persistent failure.</td></tr>
+</table>
+
+<div class="note warn"><b>Subtle at-least-once caveat.</b> Because ack happens after settlement, a crash <i>between</i> settle and ack means the same order is redelivered and processed again. Settlement is <b>not</b> idempotent, so in a crash-recovery scenario a fill could be applied twice. Making the consumer idempotent (dedupe by <code>messageId</code> / order id) is the natural hardening step.</div>
+
+<h3>parseFields &amp; publishUpdates</h3>
+<pre><span class="k">function</span> <span class="f">parseFields</span>(fields) {         <span class="c">// ["orderId","abc","userId","u1",…] → {orderId, userId, …}</span>
+  <span class="k">const</span> r = {};
+  <span class="k">for</span> (<span class="k">let</span> i = 0; i &lt; fields.length; i += 2) r[fields[i]] = fields[i+1];
+  <span class="k">if</span> (!r.orderId || !r.userId || !r.marketId || !r.outcomeId
+      || !r.side || !r.price || !r.quantity) <span class="k">return null</span>;   <span class="c">// missing → reject</span>
+  <span class="k">return</span> r;
+}
+
+<span class="k">async function</span> <span class="f">publishUpdates</span>(publisher, marketId, trades) {
+  <span class="k">await</span> publisher.<span class="f">publish</span>(<span class="s">`market:${marketId}`</span>, JSON.<span class="f">stringify</span>({ type: <span class="s">"update"</span> }));
+  <span class="k">for</span> (<span class="k">const</span> t <span class="k">of</span> trades)
+    <span class="k">for</span> (<span class="k">const</span> userId <span class="k">of</span> [t.buyer.userId, t.seller.userId])
+      <span class="k">await</span> publisher.<span class="f">publish</span>(<span class="s">`user:${userId}`</span>, JSON.<span class="f">stringify</span>({ type: <span class="s">"fill"</span>, marketId }));
+}</pre>
+<ol class="ann">
+  <li>Redis stream fields are a <b>flat key,value,key,value array</b>; <code>parseFields</code> folds it into an object and rejects anything missing a required field (returns <code>null</code> → the loop acks &amp; drops it).</li>
+  <li><code>market:{id}</code> fires on <b>every</b> processed order — even one that only rests — because the book changed and viewers should refresh.</li>
+  <li><code>user:{id}</code> fires only when there were trades, once per side, so each participant's balance/positions panel can refresh.</li>
+  <li>Published <b>after</b> the ack, i.e. after settlement committed — a rolled-back trade is never announced.</li>
+</ol>
+
+<div class="pagebreak"></div>
+
+<h2>3 · <span class="fname">manager.ts</span> — routing &amp; the Yes-frame</h2>
+<pre><span class="k">const</span> yesOutcomeCache = <span class="k">new</span> Map();   <span class="c">// marketId → yesOutcomeId</span>
+
+<span class="k">async function</span> <span class="f">getYesOutcomeId</span>(marketId) {
+  <span class="k">if</span> (yesOutcomeCache.<span class="f">has</span>(marketId)) <span class="k">return</span> yesOutcomeCache.<span class="f">get</span>(marketId);
+  <span class="k">const</span> o = <span class="k">await</span> prisma.outcomes.<span class="f">findFirstOrThrow</span>({ where: { marketId, name: <span class="s">"Yes"</span> } });
+  yesOutcomeCache.<span class="f">set</span>(marketId, o.id);
+  <span class="k">return</span> o.id;
+}
+
+<span class="k">class</span> <span class="f">OrderBookManager</span> {
+  books = <span class="k">new</span> Map();                    <span class="c">// marketId → OrderBook</span>
+  <span class="f">getBook</span>(marketId) { <span class="c">/* lazily create one book per market */</span> }
+
+  <span class="k">async</span> <span class="f">processOrder</span>(raw) {
+    <span class="k">const</span> yesOutcomeId = <span class="k">await</span> <span class="f">getYesOutcomeId</span>(raw.marketId);
+    <span class="k">const</span> isNoOrder = raw.outcomeId !== yesOutcomeId;
+    <span class="k">const</span> outcome   = isNoOrder ? <span class="s">"No"</span> : <span class="s">"Yes"</span>;
+
+    <span class="k">const</span> yesFrameSide = isNoOrder
+      ? (raw.side === <span class="s">"Buy"</span> ? <span class="s">"Sell"</span> : <span class="s">"Buy"</span>)   <span class="c">// flip side for No</span>
+      : raw.side;
+
+    <span class="k">const</span> order = {
+      orderId, userId, marketId, yesOutcomeId, originalOutcomeId: raw.outcomeId,
+      outcome, originalSide: raw.side, originalPrice: raw.price,   <span class="c">// REAL intent</span>
+      side: yesFrameSide,                                          <span class="c">// MATCHING view</span>
+      price: isNoOrder ? 100 - raw.price : raw.price,
+      quantity: raw.quantity, timestamp: raw.timestamp,
+    };
+    <span class="k">return this</span>.<span class="f">getBook</span>(raw.marketId).<span class="f">addOrder</span>(order);
+  }
+}</pre>
+<table>
+  <tr><th>Piece</th><th>Detail</th></tr>
+  <tr><td><code>yesOutcomeCache</code></td><td>The Yes-outcome id never changes for a market, so it's cached after the first DB hit — the hot path stays DB-free.</td></tr>
+  <tr><td><code>books</code> map</td><td>One independent <code>OrderBook</code> per market, created on first touch. Markets never interact — this is also the natural <b>shard boundary</b> for scaling later.</td></tr>
+  <tr><td><code>isNoOrder</code></td><td>Any outcome that isn't Yes is treated as No (binary market assumption).</td></tr>
+  <tr><td>the flip</td><td>Buy No → Yes-frame <b>Sell</b>; Sell No → Yes-frame <b>Buy</b>. Price becomes <code>100 − price</code>. This is the whole "one unified book" trick.</td></tr>
+  <tr><td>dual fields</td><td><code>outcome/originalSide/originalPrice</code> = truth for settlement; <code>side/price</code> = Yes-frame for matching. Keeping both is what lets the executor tell MINT from DIRECT.</td></tr>
+  <tr><td>edge: unknown market</td><td><code>findFirstOrThrow</code> throws if a market has no Yes outcome → bubbles to the consumer's <code>catch</code>, logged, retried.</td></tr>
+</table>
+
+<h2>4 · <span class="fname">orderbook.ts</span> — matching (the core)</h2>
+
+<h3>The types it emits</h3>
+<pre><span class="k">interface</span> <span class="f">TradeSide</span> { userId; orderId; outcome; outcomeId; side; limitPrice; }
+<span class="k">interface</span> <span class="f">TradeResult</span> {
+  marketId; yesOutcomeId; price;   <span class="c">// fill price, Yes frame (maker's price)</span>
+  quantity; kind;                  <span class="c">// "MINT" | "DIRECT" | "MERGE"</span>
+  buyer: TradeSide; seller: TradeSide;
+  buyOrderId; sellOrderId;         <span class="c">// convenience for the DB writes</span>
+}</pre>
+<p>A <code>TradeSide</code> describes one participant <b>in their own terms</b> — its <code>outcome</code>/<code>outcomeId</code>, whether they were opening or closing (<code>side</code>), and their <code>limitPrice</code>. That's precisely the set of facts settlement needs.</p>
+
+<h3>Insertion — price-time priority</h3>
+<pre><span class="k">private</span> <span class="f">insertBuy</span>(order) {           <span class="c">// buys[] kept high→low</span>
+  <span class="k">let</span> i = 0;
+  <span class="k">while</span> (i &lt; buys.length) {
+    <span class="k">const</span> e = buys[i];
+    <span class="k">if</span> (order.price &gt; e.price) <span class="k">break</span>;                         <span class="c">// better price → stop here</span>
+    <span class="k">if</span> (order.price === e.price &amp;&amp; order.timestamp &lt; e.timestamp) <span class="k">break</span>; <span class="c">// tie → older wins</span>
+    i++;
+  }
+  buys.<span class="f">splice</span>(i, 0, order);
+}</pre>
+<ol class="ann">
+  <li>The buy array is sorted <b>highest price first</b>; sells are the mirror (<b>lowest first</b>) via <code>insertSell</code>.</li>
+  <li>Within a price level, an <b>earlier timestamp sorts ahead</b> — so orders at the same price fill in arrival order (time priority).</li>
+  <li>The scan walks until the new order is "better than" the next one, then splices in. O(n) insert, fine at this scale (arrays are short).</li>
+</ol>
+
+<h3>Match-then-rest</h3>
+<pre><span class="f">addOrder</span>(order) {
+  <span class="k">const</span> trades = <span class="k">this</span>.<span class="f">match</span>(order);        <span class="c">// try to fill the taker first</span>
+  <span class="k">if</span> (order.quantity &gt; 0)                   <span class="c">// only the leftover rests</span>
+    order.side === <span class="s">"Buy"</span> ? insertBuy(order) : insertSell(order);
+  <span class="k">return</span> trades;
+}
+
+<span class="k">private</span> <span class="f">match</span>(incoming) {
+  <span class="k">const</span> trades = [];
+  <span class="k">const</span> takerIsBuy = incoming.side === <span class="s">"Buy"</span>;
+  <span class="k">const</span> makers = takerIsBuy ? sells : buys;      <span class="c">// opposite side</span>
+
+  <span class="k">while</span> (incoming.quantity &gt; 0 &amp;&amp; makers.length) {
+    <span class="c">// (1) self-trade skip: advance past our own resting orders</span>
+    <span class="k">let</span> idx = 0;
+    <span class="k">while</span> (idx &lt; makers.length &amp;&amp; makers[idx].userId === incoming.userId) idx++;
+    <span class="k">if</span> (idx === makers.length) <span class="k">break</span>;             <span class="c">// only our own orders left</span>
+    <span class="k">const</span> maker = makers[idx];
+
+    <span class="c">// (2) cross check against the best eligible maker</span>
+    <span class="k">const</span> crosses = takerIsBuy ? incoming.price &gt;= maker.price
+                               : maker.price &gt;= incoming.price;
+    <span class="k">if</span> (!crosses) <span class="k">break</span>;
+
+    <span class="c">// (3) fill at the MAKER's price</span>
+    <span class="k">const</span> fillQty   = Math.<span class="f">min</span>(incoming.quantity, maker.quantity);
+    <span class="k">const</span> fillPrice = maker.price;
+
+    <span class="k">const</span> buy  = takerIsBuy ? incoming : maker;
+    <span class="k">const</span> sell = takerIsBuy ? maker : incoming;
+    trades.<span class="f">push</span>(<span class="f">buildTrade</span>(buy, sell, fillPrice, fillQty));
+
+    incoming.quantity -= fillQty;
+    maker.quantity    -= fillQty;
+    <span class="k">if</span> (maker.quantity === 0) makers.<span class="f">splice</span>(idx, 1);  <span class="c">// drop the emptied maker</span>
+  }
+  <span class="k">return</span> trades;
+}</pre>
+<table>
+  <tr><th>Feature</th><th>Explanation &amp; edge cases</th></tr>
+  <tr><td><b>Taker vs makers</b></td><td>The incoming order is the taker; it walks the opposite array from the best price. It is <b>not</b> inserted until leftovers remain, so it can't match itself by being in the book.</td></tr>
+  <tr><td><b>Self-trade skip (1)</b></td><td>Resting orders from the same user are skipped so you never trade with yourself. <i>Edge:</i> this can leave a "crossed" book (your bid above your ask) that simply never matches until someone else arrives — acceptable STP behavior.</td></tr>
+  <tr><td><b>Cross check (2)</b></td><td>Buy taker fills while <code>bid ≥ ask</code>; sell taker while <code>ask ≤ bid</code>. Because the array is price-sorted, the first non-self maker is the best price; if it doesn't cross, none behind it will → <code>break</code>.</td></tr>
+  <tr><td><b>Maker price (3)</b></td><td>The <b>resting</b> order sets the price, giving the taker any price improvement. This fixed the old bug of always using the sell price.</td></tr>
+  <tr><td><b>Partial fills</b></td><td><code>fillQty = min(...)</code>; a big taker consumes several makers in the loop (multiple <code>TradeResult</code>s); a big maker survives with reduced quantity for the next taker.</td></tr>
+  <tr><td><b>Integer prices</b></td><td>Prices are whole cents 1–99; quantities whole shares — no floating-point money in matching.</td></tr>
+</table>
+
+<h3>Classifying — buildTrade</h3>
+<pre><span class="k">function</span> <span class="f">buildTrade</span>(buy, sell, fillPrice, fillQty) {
+  <span class="k">const</span> buyOpens  = buy.originalSide  === <span class="s">"Buy"</span>;   <span class="c">// opening = a Buy</span>
+  <span class="k">const</span> sellOpens = sell.originalSide === <span class="s">"Buy"</span>;
+  <span class="k">const</span> kind = buyOpens &amp;&amp; sellOpens ? <span class="s">"MINT"</span>
+             : (!buyOpens &amp;&amp; !sellOpens ? <span class="s">"MERGE"</span> : <span class="s">"DIRECT"</span>);
+  <span class="k">return</span> { …, price: fillPrice, quantity: fillQty, kind,
+           buyer: <span class="f">sideOf</span>(buy), seller: <span class="f">sideOf</span>(sell) };
+}</pre>
+<p><code>sideOf</code> copies each order's <b>own-terms</b> facts into a <code>TradeSide</code> (<code>outcome</code>, <code>originalSide</code> → <code>side</code>, <code>originalPrice</code> → <code>limitPrice</code>, <code>originalOutcomeId</code> → <code>outcomeId</code>). <code>kind</code> depends only on open/close of each side — see the table in §5.</p>
+
+<div class="pagebreak"></div>
+
+<h2>5 · <span class="fname">executor.ts</span> — settlement</h2>
+
+<h3>Retry wrapper &amp; own-terms price</h3>
+<pre><span class="k">async function</span> <span class="f">runWithRetry</span>(action, attempts = 4) {
+  <span class="k">for</span> (<span class="k">let</span> a = 1; a &lt;= attempts; a++) {
+    <span class="k">try</span> { <span class="k">return await</span> <span class="f">action</span>(); }
+    <span class="k">catch</span> (e) { lastError = e; <span class="k">await</span> sleep(a * 500); }   <span class="c">// 0.5s, 1s, 1.5s…</span>
+  }
+  <span class="k">throw</span> lastError;   <span class="c">// give up → bubbles to the consumer's catch</span>
+}
+
+<span class="k">function</span> <span class="f">ownFill</span>(outcome, yesPrice) {          <span class="c">// price in THIS side's terms</span>
+  <span class="k">return</span> outcome === <span class="s">"Yes"</span> ? yesPrice : 100 - yesPrice;
+}</pre>
+
+<h3>Per-fill transaction</h3>
+<pre><span class="k">for</span> (<span class="k">const</span> trade <span class="k">of</span> trades)
+  <span class="k">await</span> <span class="f">runWithRetry</span>(() =&gt; prisma.<span class="f">$transaction</span>(<span class="k">async</span> (tx) =&gt; {
+    <span class="k">await</span> tx.trade.<span class="f">create</span>({ …, outcomeId: trade.yesOutcomeId, price: trade.price }); <span class="c">// 1</span>
+    <span class="k">await</span> <span class="f">advanceOrder</span>(tx, trade.buyOrderId,  trade.quantity);   <span class="c">// 2</span>
+    <span class="k">await</span> <span class="f">advanceOrder</span>(tx, trade.sellOrderId, trade.quantity);
+    <span class="k">await</span> <span class="f">settleSide</span>(tx, trade.buyer,  trade);                 <span class="c">// 3</span>
+    <span class="k">await</span> <span class="f">settleSide</span>(tx, trade.seller, trade);
+  }, { maxWait: 15000, timeout: 20000 }));</pre>
+<ol class="ann">
+  <li><b>Trade print</b> is written in the Yes frame (<code>yesOutcomeId</code>, <code>trade.price</code>) — that's the canonical price the UI shows, regardless of who was Yes/No.</li>
+  <li><code>advanceOrder</code> decrements <code>remainingQuantity</code> and flips <code>status</code> to <code>Closed</code> when it hits 0 — for both orders.</li>
+  <li>Both sides are settled by <code>settleSide</code>. Everything is inside <b>one transaction per fill</b>, with a 15s wait for a connection and 20s to complete.</li>
+  <li>The <code>Tx</code> type is derived with <code>Parameters&lt;Parameters&lt;typeof prisma.$transaction&gt;[0]&gt;[0]</code> so helpers get the exact transactional client type without importing Prisma internals.</li>
+</ol>
+
+<h3>settleSide — the mirror of the reservation</h3>
+<pre><span class="k">async function</span> <span class="f">settleSide</span>(tx, p, trade) {
+  <span class="k">const</span> qty   = trade.quantity;
+  <span class="k">const</span> price = <span class="f">ownFill</span>(p.outcome, trade.price);   <span class="c">// this side's own price</span>
+  <span class="k">const</span> key   = { userId_marketId_outcomeId: { userId: p.userId, marketId, outcomeId: p.outcomeId } };
+
+  <span class="k">if</span> (p.side === <span class="s">"Buy"</span>) {                       <span class="c">// ── OPENER ──</span>
+    <span class="k">const</span> reserved = p.limitPrice * qty;
+    <span class="k">const</span> refund   = (p.limitPrice - price) * qty;  <span class="c">// price improvement, ≥ 0</span>
+    <span class="k">await</span> tx.user.<span class="f">update</span>({ where: { id: p.userId }, data: {
+      lockedBalance: { decrement: reserved },       <span class="c">// release the reserve</span>
+      usdBalance:    { increment: refund   },       <span class="c">// refund the difference</span>
+    }});
+    <span class="k">const</span> existing = <span class="k">await</span> tx.positions.<span class="f">findUnique</span>({ where: key });
+    <span class="k">if</span> (!existing) tx.positions.<span class="f">create</span>({ …, quantity: qty, averagePrice: price });
+    <span class="k">else</span> {
+      <span class="k">const</span> newQty = existing.quantity + qty;
+      <span class="k">const</span> newAvg = Math.<span class="f">round</span>((existing.quantity*existing.averagePrice + qty*price) / newQty);
+      tx.positions.<span class="f">update</span>({ where: key, data: { quantity: newQty, averagePrice: newAvg } });
+    }
+  } <span class="k">else</span> {                                       <span class="c">// ── CLOSER ──</span>
+    <span class="k">await</span> tx.user.<span class="f">update</span>({ where: { id: p.userId }, data: { usdBalance: { increment: price*qty } } });
+    <span class="k">await</span> tx.positions.<span class="f">update</span>({ where: key, data: {
+      quantity: { decrement: qty }, lockedQty: { decrement: qty } } });   <span class="c">// give shares, free reserve</span>
+  }
+}</pre>
+<table>
+  <tr><th>Invariant</th><th>Why it holds</th></tr>
+  <tr><td><code>refund ≥ 0</code></td><td>A taker crosses at ≤ its limit; a maker fills at its own price. So <code>fill ≤ limit</code> always → refund never negative.</td></tr>
+  <tr><td><code>lockedBalance</code> never negative</td><td>Per fill it releases <code>limit × fillQty</code>; summed over fills ≤ <code>limit × orderQty</code> = what was reserved.</td></tr>
+  <tr><td>closer position exists</td><td>You can only sell shares you hold, and the API reserved them (<code>lockedQty</code>), so the row is guaranteed present — a plain <code>update</code> is safe.</td></tr>
+  <tr><td>weighted average</td><td>Cost basis is recomputed on every add: <code>(oldQty·oldAvg + qty·price) / newQty</code>, rounded to whole cents.</td></tr>
+</table>
+
+<div class="note"><b>MINT / DIRECT / MERGE need no branch.</b> <span class="pill mint">MINT</span> = both sides hit the opener branch. <span class="pill merge">MERGE</span> = both hit the closer branch. <span class="pill direct">DIRECT</span> = one of each. The <code>kind</code> tag is informational; correctness comes purely from settling each side by <code>p.side</code>.</div>
+
+<h2>6 · The data contract between files</h2>
+<div class="fig">
+<svg viewBox="0 0 700 150" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, sans-serif">
+  <defs><marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#475569"/></marker></defs>
+  <rect x="10" y="45" width="150" height="60" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+  <text x="85" y="66" text-anchor="middle" font-size="10.5" font-weight="700" fill="#991b1b">stream fields</text>
+  <text x="85" y="82" text-anchor="middle" font-size="8.5" fill="#b91c1c">orderId·side·price·qty</text>
+  <text x="85" y="95" text-anchor="middle" font-size="8.5" fill="#b91c1c">outcomeId·userId</text>
+
+  <rect x="205" y="45" width="150" height="60" rx="8" fill="#dcfce7" stroke="#86efac"/>
+  <text x="280" y="66" text-anchor="middle" font-size="10.5" font-weight="700" fill="#166534">OrderEntry</text>
+  <text x="280" y="82" text-anchor="middle" font-size="8.5" fill="#15803d">+ outcome/originalSide</text>
+  <text x="280" y="95" text-anchor="middle" font-size="8.5" fill="#15803d">+ Yes-frame side/price</text>
+
+  <rect x="400" y="45" width="150" height="60" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="475" y="66" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1d4ed8">TradeResult</text>
+  <text x="475" y="82" text-anchor="middle" font-size="8.5" fill="#2563eb">kind + buyer/seller</text>
+  <text x="475" y="95" text-anchor="middle" font-size="8.5" fill="#2563eb">(own-terms sides)</text>
+
+  <rect x="590" y="45" width="100" height="60" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="640" y="70" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">Postgres</text>
+  <text x="640" y="86" text-anchor="middle" font-size="8.5" fill="#64748b">rows</text>
+
+  <g stroke="#475569" stroke-width="1.5" marker-end="url(#a2)">
+    <line x1="160" y1="75" x2="205" y2="75"/><line x1="355" y1="75" x2="400" y2="75"/><line x1="550" y1="75" x2="590" y2="75"/>
+  </g>
+  <text x="182" y="38" text-anchor="middle" font-size="8.5" fill="#64748b">consumer</text>
+  <text x="377" y="38" text-anchor="middle" font-size="8.5" fill="#64748b">orderbook</text>
+  <text x="570" y="38" text-anchor="middle" font-size="8.5" fill="#64748b">executor</text>
+</svg>
+<figcaption>Figure — the shape grows richer as it moves right: raw fields → intent-carrying entry → classified trade → DB rows.</figcaption>
+</div>
+
+<h2>7 · Failure modes &amp; limitations (complete list)</h2>
+<table>
+  <tr><th>Area</th><th>Current behavior</th><th>Hardening</th></tr>
+  <tr><td>Restart</td><td>In-memory books are lost; resting DB orders are orphaned.</td><td>Rehydrate books from <code>Order status=Active</code> on boot.</td></tr>
+  <tr><td>Crash between settle &amp; ack</td><td>Order redelivered → settled twice (not idempotent).</td><td>Dedupe by messageId / mark orders as settled.</td></tr>
+  <tr><td>Cancellation</td><td>No cancel endpoint; a resting order's locks free only on fill.</td><td>Add cancel → release remaining <code>lockedBalance</code>/<code>lockedQty</code>.</td></tr>
+  <tr><td>Throughput</td><td>One DB transaction per fill.</td><td>Batch all fills from one order into a single transaction.</td></tr>
+  <tr><td>Scale</td><td>One process owns every book.</td><td>Shard markets across engines (books are already independent).</td></tr>
+  <tr><td>Self-trade</td><td>Skipped, but can leave a crossed book.</td><td>Optionally cancel the resting side instead of skipping.</td></tr>
+</table>
+
+<div class="note"><b>The whole engine in one breath:</b> boot a Redis client and consumer group → block-read orders one at a time → fold Yes/No into a single price-time book while remembering real intent → match the taker against non-self makers at the maker's price → tag each fill open/close as MINT/DIRECT/MERGE → settle each side as the exact mirror of its reservation in a DB transaction → ack, then publish the change so the UI updates live.</div>
+
+</body>
+</html>

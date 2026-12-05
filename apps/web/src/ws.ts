@@ -1,0 +1,28 @@
+// Minimal live-updates client. Opens a socket to the backend gateway, subscribes
+// to a market channel, and calls `onUpdate` whenever the engine reports a change.
+// Auto-reconnects; returns an unsubscribe function.
+const WS_URL = "ws://localhost:3000/ws";
+
+export function subscribeMarket(marketId: string, onUpdate: () => void): () => void {
+  let socket: WebSocket | null = null;
+  let closed = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+
+  const connect = () => {
+    socket = new WebSocket(WS_URL);
+    socket.onopen = () =>
+      socket?.send(JSON.stringify({ type: "sub", channel: `market:${marketId}` }));
+    socket.onmessage = () => onUpdate();
+    socket.onerror = () => socket?.close();
+    socket.onclose = () => {
+      if (!closed) retry = setTimeout(connect, 1000); // reconnect with backoff
+    };
+  };
+  connect();
+
+  return () => {
+    closed = true;
+    if (retry) clearTimeout(retry);
+    socket?.close();
+  };
+}

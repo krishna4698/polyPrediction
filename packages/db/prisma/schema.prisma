@@ -55,6 +55,7 @@ enum OrderSide {
 enum OrderStatus {
   Active
   Closed
+  Cancelled
 }
 
 // enum Outcome {
@@ -107,5 +108,5 @@ model Trade {
   sellOrder    Order    @relation("SellTrades", fields: [sellOrderId], references: [id])
   price        Int
   quantity     Int
-  createdAt    DateTime @default(now())
+  createdAt    DateTime @default(now()) 
 }

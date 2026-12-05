@@ -58,9 +58,7 @@ export class OrderBook {
   private buys: OrderEntry[] = [];   // sorted: highest price first (best bid)
   private sells: OrderEntry[] = [];  // sorted: lowest price first (best ask)
 
-  // Match the incoming order against the resting book first; only the leftover
-  // (if any) rests. This makes the incoming order the taker and every resting
-  // counterparty the maker — which is what sets the fill price.
+  
   addOrder(order: OrderEntry): TradeResult[] {
     const trades = this.match(order);
     if (order.quantity > 0) {
@@ -68,6 +66,17 @@ export class OrderBook {
       else this.insertSell(order);
     }
     return trades;
+  }
+
+  // Remove a resting order from the book by id. Returns the removed entry (so
+  // the caller can see how much was still unfilled) or null if it wasn't resting
+  // — e.g. it already fully filled, or the engine restarted and lost this book.
+  cancelOrder(orderId: string): OrderEntry | null {
+    for (const list of [this.buys, this.sells]) {
+      const i = list.findIndex((o) => o.orderId === orderId);
+      if (i !== -1) return list.splice(i, 1)[0]!;
+    }
+    return null;
   }
 
   private insertBuy(order: OrderEntry) {
@@ -150,7 +159,7 @@ function buildTrade(
   const buyOpens = buy.originalSide === "Buy"; 
   const sellOpens = sell.originalSide === "Buy";
 
-  let kind: SettleKind;
+  let kind: SettleKind; 
   if (buyOpens && sellOpens) kind = "MINT";
   else if (!buyOpens && !sellOpens) kind = "MERGE";
   else kind = "DIRECT";
@@ -164,8 +173,8 @@ function buildTrade(
     kind,
     buyer: sideOf(buy),
     seller: sideOf(sell),
-    buyOrderId: buy.orderId,
-    sellOrderId: sell.orderId,
+    buyOrderId: buy.orderId,  // -> this is incoming , 
+    sellOrderId: sell.orderId,  // -> this is maker
   };
    console.log("this is a ", a);
   return a;

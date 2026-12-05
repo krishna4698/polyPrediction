@@ -1,6 +1,6 @@
 import { Redis } from "ioredis";
 import { OrderBookManager } from "./manager.js";
-import { executeTrades } from "./executor.js";
+import { executeTrades, cancelOrder } from "./executor.js";
 
 const GROUP = "engine-group";
 const CONSUMER = "engine-1";
@@ -30,8 +30,28 @@ export async function startConsumer(redis: Redis) {
       for (const [, messages] of streams) {
         for (const [messageId, fields] of messages) {
           const data = parseFields(fields);
-          if (!data) {
+          if (!data || !data.orderId || !data.userId || !data.marketId) {
             // malformed → ack so it doesn't get redelivered forever
+            await redis.xack("orders", GROUP, messageId);
+            continue;
+          }
+
+          if (data.type === "cancel") {
+            manager.cancelOrder(data.marketId, data.orderId);
+            await cancelOrder(data.orderId);
+            await redis.xack("orders", GROUP, messageId);
+            await publisher.publish(
+              `market:${data.marketId}`,
+              JSON.stringify({ type: "update", ts: Date.now() })
+            );
+            await publisher.publish(
+              `user:${data.userId}`,
+              JSON.stringify({ type: "cancel", marketId: data.marketId })
+            );
+            continue;
+          }
+
+          if (!data.outcomeId || !data.side || !data.price || !data.quantity) {
             await redis.xack("orders", GROUP, messageId);
             continue;
           }
@@ -88,6 +108,9 @@ async function publishUpdates(
   }
 }
 
+// Build a key→value map from the flat Redis field array. Per-message-type field
+// validation happens at the call site (create needs the full payload, cancel
+// only needs orderId/userId/marketId), so this just returns the raw map.
 function parseFields(fields: string[]): Record<string, string> | null {
   const result: Record<string, string> = {};
   for (let i = 0; i < fields.length; i += 2) {
@@ -96,9 +119,6 @@ function parseFields(fields: string[]): Record<string, string> | null {
     if (key && value !== undefined) {
       result[key] = value;
     }
-  }
-  if (!result.orderId || !result.userId || !result.marketId || !result.outcomeId || !result.side || !result.price || !result.quantity) {
-    return null;
   }
   return result;
 }
