@@ -1,6 +1,6 @@
 import { prisma } from "db";
 import  type { Request, Response } from "express";
-import { createMarketSchema } from "../schemas/market.schema.js"
+import { createMarketSchema } from "./market.schema.js"
 
 // List all markets with their outcomes (used by the frontend market list)
 export const listMarkets = async (_req: Request, res: Response) => {

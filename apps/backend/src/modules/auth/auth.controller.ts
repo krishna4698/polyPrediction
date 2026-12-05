@@ -1,12 +1,10 @@
 import type { Request, Response } from "express";
 import bcrypt from "bcrypt"
-import { loginSchema, userSchema } from "../schemas/userSchema.js";
+import { loginSchema, userSchema } from "./auth.schema.js";
 import { prisma } from "db";
 import jwt from  "jsonwebtoken"
 
-// Shared cookie options — the token is httpOnly so the browser stores it but
-// JavaScript can't read it (safe from XSS). sameSite "lax" is fine for the
-// localhost frontend/backend (same site, different port).
+
 const COOKIE_OPTS = {
   httpOnly: true,
   sameSite: "lax" as const,

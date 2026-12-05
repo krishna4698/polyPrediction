@@ -1,5 +1,5 @@
 import type { Request, Response } from "express"
-import { createOrderSchema } from "../schemas/orderSchema.js";
+import { createOrderSchema } from "./order.schema.js";
 import { prisma } from "db";
 import { Redis } from "ioredis";
 

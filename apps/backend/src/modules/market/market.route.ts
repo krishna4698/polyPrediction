@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createMarket, listMarkets, getMarket } from "../controllers/market.controller.js"
+import { createMarket, listMarkets, getMarket } from "./market.controller.js"
 
 const router:Router= Router();
 router.get("/", listMarkets)
