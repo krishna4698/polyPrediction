@@ -29,38 +29,34 @@ export const getMarket = async (req: Request, res: Response) => {
   }
 };
 
-export const createMarket =async (req:Request,res:Response)=>{
-  
-     const result  = createMarketSchema.safeParse(req.body);
+export const createMarket = async (req: Request, res: Response) => {
+  const result = createMarketSchema.safeParse(req.body);
 
-     if(!result.success){
-        return res.status(400).json({
-            message :"invalied market data"
-        })
-     }
+  if (!result.success) {
+    return res.status(400).json({
+      message: result.error.issues[0]?.message ?? "Invalid market data",
+    });
+  }
 
-       try{
-
-     const  market = await prisma.market.create({
-            data:{
-               title:result.data.title,
-               description:result.data.description,
-               start_time:result.data.opensAt,
-               end_time:result.data.closesAt,
-               outcomes:{
-                create:result.data.outcomes,
-               },
-
-            },
-            include:{
-                outcomes:true
-            }
-     })
-     return res.json(market)
-    }
-    catch(e){
-      return res.json(e);
-    }
-
-}
+  try {
+    const market = await prisma.market.create({
+      data: {
+        title: result.data.title,
+        description: result.data.description,
+        start_time: result.data.opensAt,
+        end_time: result.data.closesAt,
+        outcomes: {
+          create: result.data.outcomes ?? [{ name: "Yes" }, { name: "No" }],
+        },
+      },
+      include: {
+        outcomes: true,
+      },
+    });
+    return res.status(201).json(market);
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ message: "could not create market" });
+  }
+};
 
