@@ -15,6 +15,62 @@ const BASE = "http://localhost:3000";
 // fetch equivalent of axios's `withCredentials: true`.
 const withCreds: RequestInit = { credentials: "include" };
 
+export interface DepositAddressResponse {
+  address: string;
+  chainId: number;
+  network: string;
+  token: { address: string; symbol: string; decimals: number };
+  explorerUrl: string;
+  faucetAvailableAt: string | null;
+}
+
+export interface WalletBalanceResponse {
+  asset: string;
+  availableMicro: string;
+  lockedMicro: string;
+}
+
+export interface DepositResponse {
+  id: string;
+  txHash: string;
+  logIndex: number;
+  amountMicro: string;
+  blockNumber: string;
+  status: "CREDITED" | "REORGED";
+  createdAt: string;
+  explorerUrl: string;
+}
+
+export async function getDepositAddress(): Promise<DepositAddressResponse> {
+  const res = await fetch(`${BASE}/wallet/deposit-address`, withCreds);
+  if (!res.ok) throw new Error("Could not load deposit address");
+  return res.json();
+}
+
+export async function getWalletBalance(): Promise<WalletBalanceResponse> {
+  const res = await fetch(`${BASE}/wallet/balance`, withCreds);
+  if (!res.ok) throw new Error("Could not load wallet balance");
+  return res.json();
+}
+
+export async function getDeposits(): Promise<DepositResponse[]> {
+  const res = await fetch(`${BASE}/wallet/deposits`, withCreds);
+  if (!res.ok) throw new Error("Could not load deposits");
+  return res.json();
+}
+
+export async function requestFaucet(): Promise<{
+  requestId: string;
+  txHash: string;
+  amountMicro: string;
+  cooldownSeconds: number;
+}> {
+  const res = await fetch(`${BASE}/wallet/faucet`, { method: "POST", ...withCreds });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message ?? "Faucet request failed");
+  return data;
+}
+
 export async function signup(body: {
   email: string;
   username: string;
