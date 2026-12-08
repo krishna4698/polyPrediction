@@ -1,0 +1,16 @@
+{
+  "C:\\Users\\LENOVO\\Desktop\\polyPrediction\\packages\\contracts\\contracts\\TestUSDC.sol": {
+    "jobHash": "solc-0_8_24-24d33d02e46bd94705fa1458959f8a737744a4b6",
+    "isolated": false,
+    "compilerType": "solc",
+    "artifactPaths": [
+      "C:\\Users\\LENOVO\\Desktop\\polyPrediction\\packages\\contracts\\artifacts\\contracts\\TestUSDC.sol\\TestUSDC.json"
+    ],
+    "buildInfoPath": "C:\\Users\\LENOVO\\Desktop\\polyPrediction\\packages\\contracts\\artifacts\\build-info\\solc-0_8_24-24d33d02e46bd94705fa1458959f8a737744a4b6.json",
+    "buildInfoOutputPath": "C:\\Users\\LENOVO\\Desktop\\polyPrediction\\packages\\contracts\\artifacts\\build-info\\solc-0_8_24-24d33d02e46bd94705fa1458959f8a737744a4b6.output.json",
+    "typeFilePath": "C:\\Users\\LENOVO\\Desktop\\polyPrediction\\packages\\contracts\\artifacts\\contracts\\TestUSDC.sol\\artifacts.d.ts",
+    "wasm": false,
+    "artifactsDirectory": "C:\\Users\\LENOVO\\Desktop\\polyPrediction\\packages\\contracts\\artifacts",
+    "emitsTypeDeclarations": true
+  }
+}
