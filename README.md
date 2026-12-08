@@ -1,5 +1,51 @@
 # Turborepo starter
 
+## Polygon Amoy test deposits
+
+Phase one gives each authenticated user a deterministic custodial deposit
+address, mints free `tUSDC` to it on Polygon Amoy, and credits a separate
+off-chain test balance after confirmed ERC-20 `Transfer` events. This balance
+is intentionally not connected to order placement yet, and the matching engine
+is unchanged.
+
+### Setup
+
+1. Copy `.env.example` values into the local env files used by the backend and
+   chain worker. Use newly generated, testnet-only keys and mnemonic.
+2. Fund the deployer and faucet-owner wallets with Amoy POL for gas.
+3. Copy `packages/contracts/ignition/parameters/amoy.example.json` to
+   `amoy.json`, then set `initialOwner` to the faucet wallet address.
+4. Deploy the token:
+
+   ```sh
+   npm run deploy:amoy --workspace=contracts
+   ```
+
+5. Put the deployed address and deployment block into `TOKEN_ADDRESS` and
+   `TOKEN_DEPLOYMENT_BLOCK`.
+6. Apply the Prisma migration and regenerate the client:
+
+   ```sh
+   npm run migrate:dev --workspace=db
+   npm run generate --workspace=db
+   ```
+
+7. Start PostgreSQL, Redis, the backend, web app, and worker:
+
+   ```sh
+   npm run dev --workspace=backend
+   npm run dev --workspace=web
+   npm run dev --workspace=chain-worker
+   ```
+
+### End-to-end check
+
+Sign up, open **Deposit**, copy the personal Amoy address, and click **Get free
+test tokens**. After the configured confirmations, the worker records one
+deposit and ledger entry, updates the `tUSDC` balance, and publishes on
+`user:{userId}` so the page refreshes live. Replaying the same event cannot
+credit it twice because `(chainId, txHash, logIndex)` is unique.
+
 This Turborepo starter is maintained by the Turborepo core team.
 
 ## Using this example

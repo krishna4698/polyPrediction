@@ -26,3 +26,29 @@ export function subscribeMarket(marketId: string, onUpdate: () => void): () => v
     socket?.close();
   };
 }
+
+export function subscribeUser(userId: string, onUpdate: () => void): () => void {
+  let socket: WebSocket | null = null;
+  let closed = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+
+  const connect = () => {
+    socket = new WebSocket(WS_URL);
+    socket.onopen = () => socket?.send(JSON.stringify({
+      type: "sub",
+      channel: `user:${userId}`,
+    }));
+    socket.onmessage = () => onUpdate();
+    socket.onerror = () => socket?.close();
+    socket.onclose = () => {
+      if (!closed) retry = setTimeout(connect, 1_000);
+    };
+  };
+  connect();
+
+  return () => {
+    closed = true;
+    if (retry) clearTimeout(retry);
+    socket?.close();
+  };
+}

@@ -5,8 +5,9 @@ import { useAuth } from "./context/authContext";
 import { MarketCard } from "./components/MarketCard";
 import { MarketDetail } from "./components/MarketDetail";
 import { PositionsPage } from "./components/myPositions";
+import { DepositPage } from "./components/DepositPage";
 
-type Page = "markets" | "positions";
+type Page = "markets" | "positions" | "deposit";
 
 const CATEGORIES = [
   "Trending",
@@ -94,7 +95,9 @@ export default function App() {
         </div>
       )}
 
-      {page === "positions" ? (
+      {page === "deposit" ? (
+        <DepositPage />
+      ) : page === "positions" ? (
         <PositionsPage
           onOpenMarket={(id) => {
             setPage("markets");
@@ -183,6 +186,15 @@ function Header({
           }`}
         >
           Portfolio
+        </button>
+
+        <button
+          onClick={() => onNavigate("deposit")}
+          className={`hidden whitespace-nowrap text-sm font-semibold transition sm:block ${
+            page === "deposit" ? "text-white" : "text-gray-400 hover:text-white"
+          }`}
+        >
+          Deposit
         </button>
 
         <BalancePill onClick={() => onNavigate("positions")} />

@@ -1,0 +1,22 @@
+{
+  "name": "chain-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "npm run build --workspace=db && tsc -b",
+    "dev": "npm run build && node --env-file=../../.env dist/index.js",
+    "test": "node --test dist/**/*.test.js"
+  },
+  "dependencies": {
+    "db": "*",
+    "ioredis": "^5.11.1",
+    "viem": "^2.41.2",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "typescript": "^6.0.3"
+  }
+}

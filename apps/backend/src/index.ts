@@ -8,6 +8,7 @@ import authRoute from "./modules/auth/auth.routes.js"
 import myPositions  from  "./modules/position/position.route.js"
 import { authMiddleware } from "./utils/authMiddleware.js"
 import { attachWebsocket } from "./ws.js"
+import walletRoute from "./modules/wallet/wallet.route.js"
 const app = express();
 
 // credentials:true + a specific origin are REQUIRED for the httpOnly auth
@@ -20,6 +21,7 @@ app.use("/", authRoute)
 app.use("/order", orderRoute )
 app.use("/market", marketRoute )
 app.use("/positions", myPositions)
+app.use("/wallet", walletRoute)
 app.get("/health", (req, res)=>{
     return res.send("running")
 })

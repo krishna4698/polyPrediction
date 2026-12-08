@@ -19,10 +19,122 @@ model User {
   usdBalance   Int         @default(0)
   // funds reserved by open (unfilled) orders; moved back on cancel, spent on fill
   lockedBalance Int        @default(0)
+  // Deterministic child index used to derive this user's custodial testnet
+  // deposit address. It is deliberately separate from the public user id.
+  depositIndex  Int         @unique @default(autoincrement())
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @default(now()) @updatedAt
   orders       Order[]
   positions    Positions[]
+  depositAddresses DepositAddress[]
+  deposits         Deposit[]
+  balances         Balance[]
+  ledgerEntries    LedgerEntry[]
+  faucetRequests   FaucetRequest[]
+}
+
+enum DepositStatus {
+  CREDITED
+  REORGED
+}
+
+enum FaucetRequestStatus {
+  PENDING
+  SUBMITTED
+  CONFIRMED
+  FAILED
+}
+
+model DepositAddress {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id])
+  chainId         Int
+  // Stored lowercase for case-insensitive EVM-address identity. APIs return
+  // the checksummed representation.
+  address         String
+  derivationIndex Int
+  createdAt       DateTime @default(now())
+
+  @@unique([chainId, address])
+  @@unique([userId, chainId])
+  @@index([address])
+}
+
+model Deposit {
+  id          String        @id @default(uuid())
+  userId      String
+  user        User          @relation(fields: [userId], references: [id])
+  chainId     Int
+  txHash      String
+  logIndex    Int
+  amountMicro BigInt
+  blockNumber BigInt
+  status      DepositStatus @default(CREDITED)
+  createdAt   DateTime      @default(now())
+
+  @@unique([chainId, txHash, logIndex])
+  @@index([userId, createdAt])
+}
+
+model Balance {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id])
+  asset          String
+  availableMicro BigInt   @default(0)
+  lockedMicro    BigInt   @default(0)
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, asset])
+}
+
+model LedgerEntry {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  asset        String
+  deltaMicro   BigInt
+  kind         String
+  refType      String
+  refId        String
+  balanceAfter BigInt
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, asset, kind, refType, refId])
+  @@index([userId, createdAt])
+}
+
+model ChainCursor {
+  chainId          Int      @id
+  lastScannedBlock BigInt
+  updatedAt        DateTime @updatedAt
+}
+
+model AllowedToken {
+  id         String  @id @default(uuid())
+  chainId    Int
+  address    String
+  symbol     String
+  decimals   Int
+  startBlock BigInt
+  enabled    Boolean @default(true)
+
+  @@unique([chainId, address])
+}
+
+model FaucetRequest {
+  id          String              @id @default(uuid())
+  userId      String
+  user        User                @relation(fields: [userId], references: [id])
+  amountMicro BigInt
+  txHash      String?
+  status      FaucetRequestStatus @default(PENDING)
+  error       String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@index([userId, createdAt])
 }
 
 model Market {
