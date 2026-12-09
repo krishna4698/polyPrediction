@@ -15,6 +15,7 @@ import {
   me as apiMe,
 } from "../api";
 import { AuthModal } from "../components/AuthModal";
+import { subscribeUser } from "../ws";
 
 type Mode = "login" | "signup";
 
@@ -57,6 +58,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
+
+  // Silently refresh user profile/balance when deposits confirm or orders fill/cancel
+  // (avoids toggling `loading` so the header doesn't flicker).
+  useEffect(() => {
+    if (!user?.id) return;
+    return subscribeUser(user.id, () => {
+      apiMe()
+        .then((fresh) => {
+          if (fresh) setUser(fresh);
+        })
+        .catch(() => {});
+    });
+  }, [user?.id]);
 
   const login = useCallback(
     async (email: string, password: string) => {

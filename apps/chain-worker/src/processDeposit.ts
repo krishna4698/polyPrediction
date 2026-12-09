@@ -36,6 +36,15 @@ export async function processDepositEvent(event: DepositEvent) {
       },
       update: { availableMicro: { increment: event.amountMicro } },
     });
+
+    // Bridge on-chain tUSDC (6 decimals) to trading balance User.usdBalance (cents)
+    const cents = Number(event.amountMicro / 10_000n);
+    if (cents > 0) {
+      await tx.user.update({
+        where: { id: event.userId },
+        data: { usdBalance: { increment: cents } },
+      });
+    }
     await tx.ledgerEntry.create({
       data: {
         userId: event.userId,

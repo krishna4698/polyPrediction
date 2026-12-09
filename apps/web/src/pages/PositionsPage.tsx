@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import type { OrderBook, Position } from "../types";
 import { getPositions, getOrderBook } from "../api";
 import { useAuth } from "../context/authContext";
-import { OpenOrdersPanel } from "./myOpenOrders";
+import { OpenOrdersPanel } from "../components/OpenOrdersPanel";
 
 // cents -> "$1,234.56"
 const usd = (cents: number) =>
@@ -28,11 +29,8 @@ interface Row extends Position {
   pnl: number | null; // value - cost
 }
 
-export function PositionsPage({
-  onOpenMarket,
-}: {
-  onOpenMarket: (marketId: string) => void;
-}) {
+export function PositionsPage() {
+  const navigate = useNavigate();
   const { user, openAuth, checkAuth } = useAuth();
   const [positions, setPositions] = useState<Position[] | null>(null);
   const [books, setBooks] = useState<Record<string, OrderBook>>({});
@@ -172,7 +170,13 @@ export function PositionsPage({
             You don't hold any positions yet.
           </div>
         ) : (
-          rows.map((r) => <PositionRow key={r.id} row={r} onOpen={onOpenMarket} />)
+          rows.map((r) => (
+            <PositionRow
+              key={r.id}
+              row={r}
+              onOpen={(id) => navigate(`/market/${id}`)}
+            />
+          ))
         )}
       </div>
     </main>

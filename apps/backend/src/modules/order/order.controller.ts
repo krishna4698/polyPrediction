@@ -210,7 +210,7 @@ export const cancelOrderController = async (req: Request, res: Response) => {
         const order = await prisma.order.findUnique({ where: { id: orderId } });
         if (!order) {
             return res.status(404).json({ message: "Order not found" });
-        }
+        }1
         if (order.userId !== userId) {
             return res.status(403).json({ message: "Not your order" });
         }

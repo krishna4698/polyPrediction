@@ -1,22 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import type { Market, OrderBook, Trade } from "../types";
 import { getMarket, getOrderBook, getTrades } from "../api";
 import { subscribeMarket } from "../ws";
 import { avatarColors, fmtVol, initials, statsFromBook } from "../derive";
-import { OrderBookPanel } from "./OrderBookPanel";
-import { TradePanel } from "./TradePanel";
-import { TradesPanel } from "./TradesPanel";
-import { OpenOrdersPanel } from "./myOpenOrders";
+import { OrderBookPanel } from "../components/OrderBookPanel";
+import { TradePanel } from "../components/TradePanel";
+import { TradesPanel } from "../components/TradesPanel";
+import { OpenOrdersPanel } from "../components/OpenOrdersPanel";
 
 type Tab = "Order Book" | "Graph" | "Resolution";
 
-export function MarketDetail({
-  marketId,
-  onBack,
-}: {
-  marketId: string;
-  onBack: () => void;
-}) {
+export function MarketPage() {
+  const { id: marketId = "" } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const [market, setMarket] = useState<Market | null>(null);
   const [book, setBook] = useState<OrderBook | null>(null);
   const [trades, setTrades] = useState<Trade[]>([]);
@@ -60,7 +57,7 @@ export function MarketDetail({
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 lg:px-6">
       <button
-        onClick={onBack}
+        onClick={() => navigate("/")}
         className="mb-4 text-sm text-gray-400 transition hover:text-gray-200"
       >
         ← Markets
