@@ -8,7 +8,7 @@ interface BtcUpDownCardProps {
 }
 
 export function BtcUpDownCard({
-  title = "BTC Up or Down 5m",
+  title = "BTC Up or Down 1m",
   upPercent = 51,
   volumeText = "$15M Vol.",
   onSelect,

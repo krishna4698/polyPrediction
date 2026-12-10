@@ -93,7 +93,7 @@ export function BtcUpDownPage() {
             </svg>
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white">BTC Up or Down 5m</h1>
+            <h1 className="text-xl font-bold text-white">BTC Up or Down 1m</h1>
             <div className="mt-0.5 flex items-center gap-2 text-xs text-gray-500">
               <span className="h-2 w-2 rounded-full bg-red-500" />
               <span className="font-semibold text-red-500">LIVE</span>
