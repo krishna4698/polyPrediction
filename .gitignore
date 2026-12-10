@@ -28,6 +28,9 @@ dist-ssr
 *.tsbuildinfo
 *.local
 
+# Locally generated learning guides
+output/pdf/redis-beginner-to-project-architecture-guide.pdf
+
 
 # Debug
 npm-debug.log*

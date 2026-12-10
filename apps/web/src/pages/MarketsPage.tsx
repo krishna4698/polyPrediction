@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import type { Market, OrderBook } from "../types";
 import { listMarkets, getOrderBook } from "../api";
 import { MarketCard } from "../components/MarketCard";
+import { BtcUpDownCard } from "../components/BtcUpDownCard";
 
 const CATEGORIES = [
   "Trending",
@@ -73,7 +74,11 @@ export function MarketsPage({ query }: { query: string }) {
       )}
 
       <main className="mx-auto max-w-6xl px-4 py-6 lg:px-6">
-        {filtered.length === 0 ? (
+        {category === "Crypto" ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <BtcUpDownCard />
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="py-16 text-center text-sm text-gray-600">
             {markets.length === 0
               ? "No markets yet — create one above."
