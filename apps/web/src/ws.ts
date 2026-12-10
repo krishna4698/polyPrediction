@@ -52,3 +52,44 @@ export function subscribeUser(userId: string, onUpdate: () => void): () => void 
     socket?.close();
   };
 }
+
+export interface BtcTick {
+  time: number;
+  value: number;
+  roundStart: number;
+  roundEnd: number;
+  priceToBeat: number | null;
+}
+
+export  function subscribeBtc(onTick: (tick: BtcTick) => void): () => void {
+  let socket: WebSocket | null = null;
+  let closed = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+
+  const connect = () => {
+    socket = new WebSocket(WS_URL);
+    socket.onopen = () =>
+      socket?.send(JSON.stringify({ type: "sub", channel: "btc:price" }));
+    socket.onmessage = (e) => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.channel === "btc:price" && typeof msg.value === "number") {
+          onTick(msg);
+        }
+      } catch {
+        /* ignore malformed messages */
+      }
+    };
+    socket.onerror = () => socket?.close();
+    socket.onclose = () => {
+      if (!closed) retry = setTimeout(connect, 1_000);
+    };
+  };
+  connect();
+
+  return () => {
+    closed = true;
+    if (retry) clearTimeout(retry);
+    socket?.close();
+  };
+}

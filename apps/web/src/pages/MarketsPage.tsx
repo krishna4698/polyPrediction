@@ -76,7 +76,7 @@ export function MarketsPage({ query }: { query: string }) {
       <main className="mx-auto max-w-6xl px-4 py-6 lg:px-6">
         {category === "Crypto" ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <BtcUpDownCard />
+            <BtcUpDownCard onSelect={() => navigate("/market/btc-updown")} />
           </div>
         ) : filtered.length === 0 ? (
           <div className="py-16 text-center text-sm text-gray-600">

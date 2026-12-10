@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Header } from "./components/Header";
 import { MarketsPage } from "./pages/MarketsPage";
 import { MarketPage } from "./pages/MarketPage";
+import { BtcUpDownPage } from "./pages/BtcUpDownPage";
 import { PositionsPage } from "./pages/PositionsPage";
 import { DepositPage } from "./pages/DepositPage";
 
@@ -15,6 +16,7 @@ export default function App() {
 
       <Routes>
         <Route path="/" element={<MarketsPage query={query} />} />
+        <Route path="/market/btc-updown" element={<BtcUpDownPage />} />
         <Route path="/market/:id" element={<MarketPage />} />
         <Route path="/positions" element={<PositionsPage />} />
         <Route path="/deposit" element={<DepositPage />} />

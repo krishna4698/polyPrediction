@@ -41,6 +41,25 @@ export interface DepositResponse {
   explorerUrl: string;
 }
 
+export interface BtcPoint {
+  time: number;
+  value: number;
+}
+
+export interface BtcLiveResponse {
+  roundStart: number;
+  roundEnd: number;
+  priceToBeat: number | null;
+  currentPrice: number | null;
+  history: BtcPoint[];
+}
+
+export async function getBtcLive(): Promise<BtcLiveResponse> {
+  const res = await fetch(`${BASE}/btc/live`);
+  if (!res.ok) throw new Error("Failed to load live BTC price");
+  return res.json();
+}
+
 export async function getDepositAddress(): Promise<DepositAddressResponse> {
   const res = await fetch(`${BASE}/wallet/deposit-address`, withCreds);
   if (!res.ok) throw new Error("Could not load deposit address");
