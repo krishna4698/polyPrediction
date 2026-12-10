@@ -1,23 +1,26 @@
 import { WebSocketServer, WebSocket } from "ws";
 import type { Server } from "http";
 import { Redis } from "ioredis";
+import { onBtcTick } from "./modules/btc/btc.feed.js";
 
-// Live-update gateway. The engine PUBLISHes to `market:{id}` / `user:{id}`
-// channels after each settlement; this relays those messages to any browser
-// socket that subscribed to that channel. Pub/Sub (not a stream) is fine here:
-// if a client misses a tick it just re-fetches the snapshot on reconnect.
+// Live-update WebSocket gateway (port 3000 ke /ws path pe attach hota hai):
+// 1. Browser connect hoke { type: "sub", channel: "market:..." / "user:..." / "btc:price" } bhejta hai.
+// 2. Redis se market:* aur user:* updates (engine / chain-worker) aate hain aur sahi sockets ko forward hote hain.
+// 3. btc.feed.ts se har 1s `btc_tick` aata hai aur "btc:price" wale sockets ko bheja jata hai.
 export function attachWebsocket(server: Server) {
   const wss = new WebSocketServer({ server, path: "/ws" });
 
+  // Redis subscriber connection (blocking psubscribe ke liye alag connection).
   const sub = new Redis({
     host: process.env.REDIS_HOST ?? "localhost",
     port: parseInt(process.env.REDIS_PORT ?? "6379", 10),
   });
   sub.psubscribe("market:*", "user:*");
 
-  // each socket -> the set of channels it wants
+  // Har connected browser socket -> usne kaun-kaun se channels subscribe kiye hain.
   const subscriptions = new Map<WebSocket, Set<string>>();
 
+  // Redis se koi bhi market/user update aaye toh sirf us channel ke subscribers ko bhejo.
   sub.on("pmessage", (_pattern, channel, message) => {
     for (const [socket, channels] of subscriptions) {
       if (channels.has(channel) && socket.readyState === WebSocket.OPEN) {
@@ -26,6 +29,17 @@ export function attachWebsocket(server: Server) {
     }
   });
 
+  // btc.feed.ts se har 1s live BTC price aane par "btc_tick" label ke sath "btc:price" clients ko bhejo.
+  onBtcTick((tick) => {
+    const payload = JSON.stringify({ type: "btc_tick", channel: "btc:price", ...tick });
+    for (const [socket, channels] of subscriptions) {
+      if (channels.has("btc:price") && socket.readyState === WebSocket.OPEN) {
+        socket.send(payload);
+      }
+    }
+  });
+
+  // Naya browser connect hone par uske sub/unsub messages handle karo aur close pe clean karo.
   wss.on("connection", (socket) => {
     subscriptions.set(socket, new Set());
 
