@@ -9,6 +9,8 @@ import myPositions  from  "./modules/position/position.route.js"
 import { authMiddleware } from "./utils/authMiddleware.js"
 import { attachWebsocket } from "./ws.js"
 import walletRoute from "./modules/wallet/wallet.route.js"
+import btcRoute from "./modules/btc/btc.route.js"
+import { startBtcFeed } from "./modules/btc/btc.feed.js"
 const app = express();
 
 // credentials:true + a specific origin are REQUIRED for the httpOnly auth
@@ -22,11 +24,13 @@ app.use("/order", orderRoute )
 app.use("/market", marketRoute )
 app.use("/positions", myPositions)
 app.use("/wallet", walletRoute)
+app.use("/btc", btcRoute)
 app.get("/health", (req, res)=>{
     return res.send("running")
 })
 
 const server = app.listen(3000)
 attachWebsocket(server)
+startBtcFeed()
 console.log("server is running on port 3000");
 
