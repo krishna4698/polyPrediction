@@ -55,6 +55,17 @@ export interface BtcLiveResponse {
   history: BtcPoint[];
 }
 
+export interface BtcPick {
+  id: string;
+  roundId: string;
+  userId: string;
+  side: "UP" | "DOWN";
+  amountCents: number;
+  payoutCents: number;
+  status: "PENDING" | "WON" | "LOST";
+  createdAt: string;
+}
+
 export async function getBtcLive(): Promise<BtcLiveResponse> {
   const res = await fetch(`${BASE}/btc/live`);
   if (!res.ok) throw new Error("Failed to load live BTC price");
@@ -172,6 +183,36 @@ export async function getOpenOrders(marketId?: string): Promise<OpenOrder[]> {
   return res.json();
 }
 
+async function readErrorMessage(res: Response, fallback: string): Promise<string> {
+  // Errors may be JSON ({message}) or plain text (auth middleware).
+  const text = await res.text();
+  let message = text || fallback;
+  try {
+    message = JSON.parse(text).message ?? message;
+  } catch {
+    /* keep raw text */
+  }
+  return message;
+}
+
+export async function placeBtcOrder(body: {
+  roundId: string;
+  side: "UP" | "DOWN";
+  amount: number;
+}): Promise<{ ok: boolean; pick?: BtcPick; message?: string }> {
+  const res = await fetch(`${BASE}/btc/order`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    ...withCreds,
+  });
+  if (!res.ok) {
+    return { ok: false, message: await readErrorMessage(res, "BTC order failed") };
+  }
+  const data = await res.json();
+  return { ok: true, pick: data.pick };
+}
+
 export async function placeOrder(
   marketId: string,
   body: { outcomeId: string; side: Side; price: number; quantity: number }
@@ -183,15 +224,7 @@ export async function placeOrder(
     ...withCreds, // send the auth cookie
   });
   if (!res.ok) {
-    // errors may be JSON ({message}) or plain text (auth middleware) — handle both
-    const text = await res.text();
-    let message = text || "order failed";
-    try {
-      message = JSON.parse(text).message ?? message;
-    } catch {
-  
-    }
-    return { ok: false, message };
+    return { ok: false, message: await readErrorMessage(res, "order failed") };
   }
   return { ok: true };
 }
@@ -203,13 +236,7 @@ export async function cancelOrder(
     ...withCreds, 
   });
   if (!res.ok) {
-    const text = await res.text();
-    let message = text || "cancel failed";
-    try {
-      message = JSON.parse(text).message ?? message;
-    } catch {
-    }
-    return { ok: false, message };
+    return { ok: false, message: await readErrorMessage(res, "cancel failed") };
   }
   return { ok: true };
 }
