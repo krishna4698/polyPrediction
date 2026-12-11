@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from "ws";
 import type { Server } from "http";
 import { Redis } from "ioredis";
-import { onBtcTick } from "./modules/btc/btc.feed.js";
+import { onBtcRoundResolved, onBtcTick } from "./modules/btc/btc.feed.js";
 
 // Live-update WebSocket gateway (port 3000 ke /ws path pe attach hota hai):
 // 1. Browser connect hoke { type: "sub", channel: "market:..." / "user:..." / "btc:price" } bhejta hai.
@@ -35,6 +35,31 @@ export function attachWebsocket(server: Server) {
     for (const [socket, channels] of subscriptions) {
       if (channels.has("btc:price") && socket.readyState === WebSocket.OPEN) {
         socket.send(payload);
+      }
+    }
+  });
+
+  // Jab 1m BTC round resolve ho, toh btc:price clients aur sabhi winner users ko live update bhejo.
+  onBtcRoundResolved((res) => {
+    const roundPayload = JSON.stringify({
+      type: "btc_resolved",
+      channel: "btc:price",
+      roundId: res.roundId,
+      roundStart: res.roundStart,
+      winningSide: res.winningSide,
+      endPriceCents: res.endPriceCents,
+    });
+    const winnerSet = new Set(res.winnerUserIds);
+    const winPayload = JSON.stringify({ type: "btc_win", roundId: res.roundId });
+
+    for (const [socket, channels] of subscriptions) {
+      if (socket.readyState !== WebSocket.OPEN) continue;
+      if (channels.has("btc:price")) socket.send(roundPayload);
+      for (const userId of winnerSet) {
+        if (channels.has(`user:${userId}`)) {
+          socket.send(winPayload);
+          break;
+        }
       }
     }
   });
