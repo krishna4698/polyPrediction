@@ -87,7 +87,7 @@ export const me = async (req: Request, res: Response) => {
     const id = (req.user as jwt.JwtPayload).id as string;
     const user = await prisma.user.findUnique({
       where: { id },
-      select: { id: true, email: true, username: true, usdBalance: true, lockedBalance: true },
+      select: { id: true, email: true, username: true, role: true, usdBalance: true, lockedBalance: true },
     });
     if (!user) return res.status(404).send("User not found");
     return res.status(200).json(user);
