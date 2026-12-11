@@ -26,6 +26,7 @@ interface AuthContextValue {
   signup: (email: string, username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   checkAuth: () => Promise<void>;
+  refreshUser: () => Promise<void>;
   openAuth: (mode?: Mode) => void;
 }
 
@@ -59,18 +60,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     checkAuth();
   }, [checkAuth]);
 
+  const refreshUser = useCallback(async () => {
+    try {
+      const fresh = await apiMe();
+      if (fresh) setUser(fresh);
+    } catch {
+      /* ignore transient refresh failure */
+    }
+  }, []);
+
   // Silently refresh user profile/balance when deposits confirm or orders fill/cancel
   // (avoids toggling `loading` so the header doesn't flicker).
   useEffect(() => {
     if (!user?.id) return;
     return subscribeUser(user.id, () => {
-      apiMe()
-        .then((fresh) => {
-          if (fresh) setUser(fresh);
-        })
-        .catch(() => {});
+      void refreshUser();
     });
-  }, [user?.id]);
+  }, [user?.id, refreshUser]);
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -97,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, signup, logout, checkAuth, openAuth }}
+      value={{ user, loading, login, signup, logout, checkAuth, refreshUser, openAuth }}
     >
       {children}
       {modal && (

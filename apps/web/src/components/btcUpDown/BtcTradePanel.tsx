@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { placeBtcOrder } from "../../api";
 import { useAuth } from "../../context/authContext";
 
 export type BtcDirection = "UP" | "DOWN";
@@ -14,15 +15,16 @@ export function BtcTradePanel({
   roundId: string | null;
   secLeft: number;
 }) {
-  const { user, openAuth } = useAuth();
+  const { user, openAuth, refreshUser } = useAuth();
   const [side, setSide] = useState<BtcDirection>("UP");
   const [amount, setAmount] = useState(10);
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const isLocked = !roundId || secLeft <= LOCK_LAST_SECONDS;
   const estPayout = amount > 0 ? amount * PAYOUT_MULTIPLIER : 0;
 
-  function submit() {
+  async function submit() {
     if (!user) {
       openAuth("login");
       return;
@@ -35,16 +37,25 @@ export function BtcTradePanel({
       setMsg({ ok: false, text: "Round locked for final 10 seconds." });
       return;
     }
-    if (amount < 1) {
+    if (!Number.isFinite(amount) || amount < 1) {
       setMsg({ ok: false, text: "Minimum amount is $1." });
       return;
     }
 
-    // Backend POST /btc/pick wiring will replace this in the next step.
-    setMsg({
-      ok: true,
-      text: `Ready: ${side} $${amount} on #${roundId.slice(0, 8)}`,
-    });
+    setBusy(true);
+    setMsg(null);
+    const res = await placeBtcOrder({ roundId, side, amount });
+    setBusy(false);
+
+    if (res.ok) {
+      setMsg({
+        ok: true,
+        text: `Placed ${side === "UP" ? "Up" : "Down"} $${amount} on #${roundId.slice(0, 8)}`,
+      });
+      void refreshUser();
+    } else {
+      setMsg({ ok: false, text: res.message ?? "Failed to place BTC order" });
+    }
   }
 
   return (
@@ -123,16 +134,18 @@ export function BtcTradePanel({
       <button
         type="button"
         onClick={submit}
-        disabled={Boolean(user) && isLocked}
+        disabled={busy || (Boolean(user) && isLocked)}
         className="w-full rounded-lg bg-[#2172e5] py-3 text-sm font-bold text-white transition hover:bg-[#1a63cc] disabled:opacity-50"
       >
         {!user
           ? "Log In to Trade"
-          : !roundId
-            ? "Starting round…"
-            : secLeft <= LOCK_LAST_SECONDS
-              ? "Locked (ending soon)"
-              : `Bet ${side === "UP" ? "Up" : "Down"}`}
+          : busy
+            ? "Placing..."
+            : !roundId
+              ? "Starting round…"
+              : secLeft <= LOCK_LAST_SECONDS
+                ? "Locked (ending soon)"
+                : `Bet ${side === "UP" ? "Up" : "Down"}`}
       </button>
 
       {msg && (
