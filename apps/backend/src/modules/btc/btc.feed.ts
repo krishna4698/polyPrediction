@@ -1,10 +1,16 @@
 import WebSocket from "ws";
+import {
+  ensureRound,
+  resolveRound,
+  resolveStaleRounds,
+  type ResolvedRoundResult,
+} from "./btc.round.js";
 
 // Live BTC/USD price feed (Binance se ek single connection sabhi clients ke liye):
 // 1. loadInitialHistory() startup pe pichhle 5 min (300 x 1s candles) le aata hai.
 // 2. connectBinanceWs() live btcusdt@trade stream sunta hai (+ REST pollFallback agar WS drop ho).
 // 3. recordPrice() ek second ke multiple trades ko 1-second point mein clean karta hai,
-//    naya 5m round aane par priceToBeat set karta hai, aur har 1s listeners ko tick deta hai.
+//    naya 1m round aane par priceToBeat set karta hai, aur har 1s listeners ko tick deta hai.
 // 4. ws.ts onBtcTick() se subscribe karke saare browsers ko `btc:price` pe live bhejta hai.
 
 export interface BtcPoint {
@@ -13,6 +19,7 @@ export interface BtcPoint {
 }
 
 export interface BtcTick extends BtcPoint {
+  roundId: string | null;
   roundStart: number;
   roundEnd: number;
   priceToBeat: number | null;
@@ -24,34 +31,64 @@ const BINANCE_KLINES =
 const BINANCE_PRICE =
   "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT";
 
-const ROUND_SECONDS = 300;
+const ROUND_SECONDS = 60;
 const MAX_HISTORY = 360;
 
 // Registered callbacks (jaise ws.ts) jinhe har 1 second naya tick milta hai.
 const listeners = new Set<(tick: BtcTick) => void>();
+const roundListeners = new Set<(res: ResolvedRoundResult) => void>();
 
 let history: BtcPoint[] = [];
 let currentPrice: number | null = null;
+let activeRoundId: string | null = null;
 let roundStart = getRoundStart(Math.floor(Date.now() / 1000));
 let priceToBeat: number | null = null;
 let lastBroadcastSec = 0;
 let started = false;
 
-// Kisi bhi unix-second ko uske 5-minute (300s) window ke start pe align karta hai.
+// Kisi bhi unix-second ko uske 1-minute (60s) window ke start pe align karta hai.
 function getRoundStart(sec: number): number {
   return Math.floor(sec / ROUND_SECONDS) * ROUND_SECONDS;
 }
 
-// Binance ke fast trades ko 1-second points mein badalta hai, naya 5m round aane pe
+async function rolloverRound(
+  prevRoundStart: number,
+  nextRoundStart: number,
+  nextRoundEnd: number,
+  strikePrice: number
+) {
+  try {
+    const resolved = await resolveRound(prevRoundStart, strikePrice);
+    if (resolved) {
+      for (const fn of roundListeners) fn(resolved);
+    }
+  } catch (err) {
+    console.error("Failed to resolve BTC round:", err);
+  }
+
+  try {
+    const id = await ensureRound(nextRoundStart, nextRoundEnd, strikePrice);
+    if (roundStart === nextRoundStart) {
+      activeRoundId = id;
+    }
+  } catch (err) {
+    console.error("Failed to create next BTC round:", err);
+  }
+}
+
+// Binance ke fast trades ko 1-second points mein badalta hai, naya 1m round aane pe
 // priceToBeat set karta hai, aur har second ek baar listeners ko update bhejta hai.
 function recordPrice(price: number, tsMs: number) {
   const sec = Math.floor(tsMs / 1000);
   const slot = getRoundStart(sec);
 
-  // Naya 5m window shuru hua -> is time ka pehla price naya Price to Beat banega.
+  // Naya 1m window shuru hua -> purana round resolve karo aur naya DB round banao.
   if (slot !== roundStart) {
+    const prevRoundStart = roundStart;
     roundStart = slot;
     priceToBeat = price;
+    activeRoundId = null;
+    void rolloverRound(prevRoundStart, slot, slot + ROUND_SECONDS, price);
   } else if (priceToBeat === null) {
     priceToBeat = price;
   }
@@ -73,6 +110,7 @@ function recordPrice(price: number, tsMs: number) {
     const tick: BtcTick = {
       time: sec,
       value: price,
+      roundId: activeRoundId,
       roundStart,
       roundEnd: roundStart + ROUND_SECONDS,
       priceToBeat,
@@ -107,6 +145,16 @@ async function loadInitialHistory() {
     // Round start ke baad wali pehli candle ko Price to Beat set karo.
     const strike = points.find((p) => p.time >= roundStart) ?? latest;
     priceToBeat = strike.value;
+
+    const resolved = await resolveStaleRounds(roundStart, latest.value);
+    for (const r of resolved) {
+      for (const fn of roundListeners) fn(r);
+    }
+    activeRoundId = await ensureRound(
+      roundStart,
+      roundStart + ROUND_SECONDS,
+      priceToBeat
+    );
   } catch (err) {
     console.error("Failed to load initial BTC history:", err);
   }
@@ -134,10 +182,11 @@ function connectBinanceWs() {
   });
 }
 
-// Agar Binance WS band ho ya 3s tak koi tick na aaye toh REST API se price lao.
+// Agar Binance WS band ho, 3s tak tick na aaye, ya naya 1m round rollover missed ho toh REST API se price lao.
 async function pollFallback() {
   const nowSec = Math.floor(Date.now() / 1000);
-  if (nowSec - lastBroadcastSec < 3) return;
+  const rolled = getRoundStart(nowSec) !== roundStart;
+  if (!rolled && nowSec - lastBroadcastSec < 3) return;
   try {
     const res = await fetch(BINANCE_PRICE);
     if (!res.ok) return;
@@ -154,7 +203,7 @@ export function startBtcFeed() {
   started = true;
   void loadInitialHistory().then(() => {
     connectBinanceWs();
-    setInterval(() => void pollFallback(), 3000);
+    setInterval(() => void pollFallback(), 1000);
   });
 }
 
@@ -164,9 +213,18 @@ export function onBtcTick(fn: (tick: BtcTick) => void): () => void {
   return () => listeners.delete(fn);
 }
 
-// GET /btc/live isko return karta hai taaki page khulte hi chart history mil jaye.
+// Jab 1m round resolve ho tab listeners ko result + winnerUserIds deta hai.
+export function onBtcRoundResolved(
+  fn: (res: ResolvedRoundResult) => void
+): () => void {
+  roundListeners.add(fn);
+  return () => roundListeners.delete(fn);
+}
+
+// GET /btc/live isko return karta hai taaki page khulte hi chart history aur roundId mil jaye.
 export function getBtcSnapshot() {
   return {
+    roundId: activeRoundId,
     roundStart,
     roundEnd: roundStart + ROUND_SECONDS,
     priceToBeat,
