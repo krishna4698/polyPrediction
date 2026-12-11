@@ -1,5 +1,5 @@
-import type { Market, OrderBook } from "../types";
-import { avatarColors, fmtVol, initials, statsFromBook } from "../derive";
+import type { Market, OrderBook } from "../../types";
+import { avatarColors, fmtVol, initials, statsFromBook } from "../../derive";
 
 export function MarketCard({
   market,

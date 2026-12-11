@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { Header } from "./components/Header";
+import { Header } from "./components/layout/Header";
 import { MarketsPage } from "./pages/MarketsPage";
 import { MarketPage } from "./pages/MarketPage";
 import { BtcUpDownPage } from "./pages/BtcUpDownPage";

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import type { OpenOrder } from "../types";
-import { getOpenOrders } from "../api";
-import { useAuth } from "../context/authContext";
-import { cancelOrder } from "../api";
+import type { OpenOrder } from "../../types";
+import { getOpenOrders } from "../../api";
+import { useAuth } from "../../context/authContext";
+import { cancelOrder } from "../../api";
 
 export function OpenOrdersPanel({
   marketId,

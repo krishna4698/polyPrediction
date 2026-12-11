@@ -1,4 +1,4 @@
-import type { BookLevel, OrderBook } from "../types";
+import type { BookLevel, OrderBook } from "../../types";
 
 type View = "Yes" | "No";
 

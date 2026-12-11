@@ -1,8 +1,8 @@
 import { useState } from "react";
-import type { Market, OrderBook, Side } from "../types";
-import { placeOrder } from "../api";
-import { statsFromBook } from "../derive";
-import { useAuth } from "../context/authContext";
+import type { Market, OrderBook, Side } from "../../types";
+import { placeOrder } from "../../api";
+import { statsFromBook } from "../../derive";
+import { useAuth } from "../../context/authContext";
 
 type OutcomeName = "Yes" | "No";
 type Mode = "Market" | "Limit";

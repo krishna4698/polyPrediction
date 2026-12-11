@@ -4,10 +4,10 @@ import type { Market, OrderBook, Trade } from "../types";
 import { getMarket, getOrderBook, getTrades } from "../api";
 import { subscribeMarket } from "../ws";
 import { avatarColors, fmtVol, initials, statsFromBook } from "../derive";
-import { OrderBookPanel } from "../components/OrderBookPanel";
-import { TradePanel } from "../components/TradePanel";
-import { TradesPanel } from "../components/TradesPanel";
-import { OpenOrdersPanel } from "../components/OpenOrdersPanel";
+import { OrderBookPanel } from "../components/orderbook/OrderBookPanel";
+import { TradePanel } from "../components/market/TradePanel";
+import { TradesPanel } from "../components/market/TradesPanel";
+import { OpenOrdersPanel } from "../components/market/OpenOrdersPanel";
 
 type Tab = "Order Book" | "Graph" | "Resolution";
 

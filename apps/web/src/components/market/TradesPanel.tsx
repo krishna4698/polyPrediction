@@ -1,4 +1,4 @@
-import type { Trade } from "../types";
+import type { Trade } from "../../types";
 
 export function TradesPanel({ trades }: { trades: Trade[] }) {
   return (

@@ -47,6 +47,7 @@ export interface BtcPoint {
 }
 
 export interface BtcLiveResponse {
+  roundId: string | null;
   roundStart: number;
   roundEnd: number;
   priceToBeat: number | null;

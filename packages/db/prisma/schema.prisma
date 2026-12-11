@@ -31,6 +31,7 @@ model User {
   balances         Balance[]
   ledgerEntries    LedgerEntry[]
   faucetRequests   FaucetRequest[]
+  btcPicks         BtcPick[]
 }
 
 enum DepositStatus {
@@ -221,4 +222,51 @@ model Trade {
   price        Int
   quantity     Int
   createdAt    DateTime @default(now()) 
+}
+
+enum BtcSide {
+  UP
+  DOWN
+}
+
+enum BtcRoundStatus {
+  OPEN
+  RESOLVED
+}
+
+enum BtcPickStatus {
+  PENDING
+  WON
+  LOST
+}
+
+model BtcRound {
+  id              String         @id @default(uuid())
+  roundStart      Int            @unique
+  startTime       DateTime
+  endTime         DateTime
+  startPriceCents Int
+  endPriceCents   Int?
+  status          BtcRoundStatus @default(OPEN)
+  winningSide     BtcSide?
+  picks           BtcPick[]
+  createdAt       DateTime       @default(now())
+
+  @@index([status, endTime])
+}
+
+model BtcPick {
+  id          String        @id @default(uuid())
+  roundId     String
+  round       BtcRound      @relation(fields: [roundId], references: [id])
+  userId      String
+  user        User          @relation(fields: [userId], references: [id])
+  side        BtcSide
+  amountCents Int
+  payoutCents Int           @default(0)
+  status      BtcPickStatus @default(PENDING)
+  createdAt   DateTime      @default(now())
+
+  @@index([roundId])
+  @@index([userId, createdAt])
 }

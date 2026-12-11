@@ -56,6 +56,7 @@ export function subscribeUser(userId: string, onUpdate: () => void): () => void 
 export interface BtcTick {
   time: number;
   value: number;
+  roundId: string | null;
   roundStart: number;
   roundEnd: number;
   priceToBeat: number | null;

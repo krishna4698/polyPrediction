@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import type { OrderBook, Position } from "../types";
 import { getPositions, getOrderBook } from "../api";
 import { useAuth } from "../context/authContext";
-import { OpenOrdersPanel } from "../components/OpenOrdersPanel";
+import { OpenOrdersPanel } from "../components/market/OpenOrdersPanel";
 
 // cents -> "$1,234.56"
 const usd = (cents: number) =>

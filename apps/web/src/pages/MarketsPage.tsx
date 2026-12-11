@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Market, OrderBook } from "../types";
 import { listMarkets, getOrderBook } from "../api";
-import { MarketCard } from "../components/MarketCard";
-import { BtcUpDownCard } from "../components/BtcUpDownCard";
+import { MarketCard } from "../components/market/MarketCard";
+import { BtcUpDownCard } from "../components/btcUpDown/BtcUpDownCard";
 
 const CATEGORIES = [
   "Trending",

@@ -8,7 +8,7 @@ import {
   type ISeriesApi,
   type UTCTimestamp,
 } from "lightweight-charts";
-import type { BtcPoint } from "../api";
+import type { BtcPoint } from "../../api";
 
 export function BtcPriceChart({
   history,

@@ -14,7 +14,7 @@ import {
   logout as apiLogout,
   me as apiMe,
 } from "../api";
-import { AuthModal } from "../components/AuthModal";
+import { AuthModal } from "../components/auth/AuthModal";
 import { subscribeUser } from "../ws";
 
 type Mode = "login" | "signup";
