@@ -3,6 +3,7 @@ import {
   ensureRound,
   resolveRound,
   resolveStaleRounds,
+  type BtcRoundPool,
   type ResolvedRoundResult,
 } from "./btc.round.js";
 
@@ -37,6 +38,7 @@ const MAX_HISTORY = 360;
 // Registered callbacks (jaise ws.ts) jinhe har 1 second naya tick milta hai.
 const listeners = new Set<(tick: BtcTick) => void>();
 const roundListeners = new Set<(res: ResolvedRoundResult) => void>();
+const poolListeners = new Set<(pool: BtcRoundPool) => void>();
 
 let history: BtcPoint[] = [];
 let currentPrice: number | null = null;
@@ -70,6 +72,13 @@ async function rolloverRound(
     const id = await ensureRound(nextRoundStart, nextRoundEnd, strikePrice);
     if (roundStart === nextRoundStart) {
       activeRoundId = id;
+      emitBtcPoolUpdate({
+        roundId: id,
+        upAmountCents: 0,
+        downAmountCents: 0,
+        upCount: 0,
+        downCount: 0,
+      });
     }
   } catch (err) {
     console.error("Failed to create next BTC round:", err);
@@ -219,6 +228,15 @@ export function onBtcRoundResolved(
 ): () => void {
   roundListeners.add(fn);
   return () => roundListeners.delete(fn);
+}
+
+export function onBtcPoolUpdate(fn: (pool: BtcRoundPool) => void): () => void {
+  poolListeners.add(fn);
+  return () => poolListeners.delete(fn);
+}
+
+export function emitBtcPoolUpdate(pool: BtcRoundPool) {
+  for (const fn of poolListeners) fn(pool);
 }
 
 // GET /btc/live isko return karta hai taaki page khulte hi chart history aur roundId mil jaye.

@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { prisma } from "db";
-import { getBtcSnapshot } from "./btc.feed.js";
+import { emitBtcPoolUpdate, getBtcSnapshot } from "./btc.feed.js";
+import { getRoundPool } from "./btc.round.js";
 import { btcOrderSchema } from "./btc.shema.js";
 
 const LOCK_LAST_MS = 10_000;
@@ -17,6 +18,17 @@ class BtcOrderError extends Error {
 
 export const getLiveBtc = (_req: Request, res: Response) => {
   return res.json(getBtcSnapshot());
+};
+
+export const getAdminLiveBtc = async (req: Request, res: Response) => {
+  try {
+    const snapshot = getBtcSnapshot();
+    const pool = await getRoundPool(snapshot.roundId);
+    return res.json({ ...snapshot, pool });
+  } catch (err) {
+    console.error("Failed to fetch admin BTC live state:", err);
+    return res.status(500).json({ message: "Failed to load BTC admin data" });
+  }
 };
 
 export const createBtcOrder = async (req: Request, res: Response) => {
@@ -69,6 +81,7 @@ export const createBtcOrder = async (req: Request, res: Response) => {
       });
     }, TX_OPTIONS);
 
+    void getRoundPool(pick.roundId).then(emitBtcPoolUpdate).catch(() => {});
     return res.status(201).json({ pick });
   } catch (err) {
     if (err instanceof BtcOrderError) {
