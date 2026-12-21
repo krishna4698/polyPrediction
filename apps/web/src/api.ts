@@ -8,12 +8,12 @@ import type {
   Trade,
 } from "./types";
 
-const BASE = "http://localhost:3000";
+export const BASE = "http://localhost:3000";
 
 // Auth is cookie-based: the backend sets an httpOnly cookie on login/signup, and
 // every authenticated request must send it. `credentials: "include"` is the
 // fetch equivalent of axios's `withCredentials: true`.
-const withCreds: RequestInit = { credentials: "include" };
+export const withCreds: RequestInit = { credentials: "include" };
 
 export interface DepositAddressResponse {
   address: string;
@@ -183,7 +183,7 @@ export async function getOpenOrders(marketId?: string): Promise<OpenOrder[]> {
   return res.json();
 }
 
-async function readErrorMessage(res: Response, fallback: string): Promise<string> {
+export async function readErrorMessage(res: Response, fallback: string): Promise<string> {
   // Errors may be JSON ({message}) or plain text (auth middleware).
   const text = await res.text();
   let message = text || fallback;

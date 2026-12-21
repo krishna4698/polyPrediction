@@ -10,7 +10,7 @@ declare module "express-serve-static-core"{
 export const authMiddleware= (req: Request, res: Response, next:NextFunction) => {
       try{
         const token = req.cookies.token;
-    console.log("this is token", token);
+    // console.log("this is token", token);
 
       if(!token){
         return res.status(404).send("Please login first");

@@ -3,6 +3,7 @@ import {
   ensureRound,
   resolveRound,
   resolveStaleRounds,
+  type BtcRoundPool,
   type ResolvedRoundResult,
 } from "./btc.round.js";
 
@@ -37,6 +38,8 @@ const MAX_HISTORY = 360;
 // Registered callbacks (jaise ws.ts) jinhe har 1 second naya tick milta hai.
 const listeners = new Set<(tick: BtcTick) => void>();
 const roundListeners = new Set<(res: ResolvedRoundResult) => void>();
+const poolListeners = new Set<(pool: BtcRoundPool) => void>();
+const roundOverrides = new Map<string, "UP" | "DOWN">();
 
 let history: BtcPoint[] = [];
 let currentPrice: number | null = null;
@@ -52,14 +55,17 @@ function getRoundStart(sec: number): number {
 }
 
 async function rolloverRound(
+  prevRoundId: string | null,
   prevRoundStart: number,
   nextRoundStart: number,
   nextRoundEnd: number,
-  strikePrice: number
+  strikePrice: number,
+  overrideSide?: "UP" | "DOWN"
 ) {
   try {
-    const resolved = await resolveRound(prevRoundStart, strikePrice);
+    const resolved = await resolveRound(prevRoundStart, strikePrice, overrideSide);
     if (resolved) {
+      if (prevRoundId) roundOverrides.delete(prevRoundId);
       for (const fn of roundListeners) fn(resolved);
     }
   } catch (err) {
@@ -70,6 +76,13 @@ async function rolloverRound(
     const id = await ensureRound(nextRoundStart, nextRoundEnd, strikePrice);
     if (roundStart === nextRoundStart) {
       activeRoundId = id;
+      emitBtcPoolUpdate({
+        roundId: id,
+        upAmountCents: 0,
+        downAmountCents: 0,
+        upCount: 0,
+        downCount: 0,
+      });
     }
   } catch (err) {
     console.error("Failed to create next BTC round:", err);
@@ -85,10 +98,12 @@ function recordPrice(price: number, tsMs: number) {
   // Naya 1m window shuru hua -> purana round resolve karo aur naya DB round banao.
   if (slot !== roundStart) {
     const prevRoundStart = roundStart;
+    const prevRoundId = activeRoundId;
+    const overrideSide = prevRoundId ? roundOverrides.get(prevRoundId) : undefined;
     roundStart = slot;
     priceToBeat = price;
     activeRoundId = null;
-    void rolloverRound(prevRoundStart, slot, slot + ROUND_SECONDS, price);
+    void rolloverRound(prevRoundId, prevRoundStart, slot, slot + ROUND_SECONDS, price, overrideSide);
   } else if (priceToBeat === null) {
     priceToBeat = price;
   }
@@ -219,6 +234,29 @@ export function onBtcRoundResolved(
 ): () => void {
   roundListeners.add(fn);
   return () => roundListeners.delete(fn);
+}
+
+export function onBtcPoolUpdate(fn: (pool: BtcRoundPool) => void): () => void {
+  poolListeners.add(fn);
+  return () => poolListeners.delete(fn);
+}
+
+export function emitBtcPoolUpdate(pool: BtcRoundPool) {
+  for (const fn of poolListeners) fn(pool);
+}
+
+export function setRoundOverride(
+  roundId: string,
+  side: "UP" | "DOWN" | null
+): boolean {
+  if (!activeRoundId || roundId !== activeRoundId) return false;
+  if (side === null) roundOverrides.delete(roundId);
+  else roundOverrides.set(roundId, side);
+  return true;
+}
+
+export function getRoundOverride(roundId: string | null): "UP" | "DOWN" | null {
+  return roundId ? (roundOverrides.get(roundId) ?? null) : null;
 }
 
 // GET /btc/live isko return karta hai taaki page khulte hi chart history aur roundId mil jaye.

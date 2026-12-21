@@ -8,6 +8,14 @@ export interface ResolvedRoundResult {
   winnerUserIds: string[];
 }
 
+export interface BtcRoundPool {
+  roundId: string | null;
+  upAmountCents: number;
+  downAmountCents: number;
+  upCount: number;
+  downCount: number;
+}
+
 const TX_OPTIONS = { maxWait: 15_000, timeout: 20_000 };
 
 function toCents(usd: number): number {
@@ -38,7 +46,8 @@ export async function ensureRound(
 // sabhi winners ka User.usdBalance update karta hai.
 export async function resolveRound(
   roundStart: number,
-  endPriceUsd: number
+  endPriceUsd: number,
+  overrideSide?: "UP" | "DOWN"
 ): Promise<ResolvedRoundResult | null> {
   const endPriceCents = toCents(endPriceUsd);
 
@@ -50,7 +59,7 @@ export async function resolveRound(
     if (!round || round.status !== "OPEN") return null;
 
     const winningSide =
-      endPriceCents >= round.startPriceCents ? "UP" : "DOWN";
+      overrideSide ?? (endPriceCents >= round.startPriceCents ? "UP" : "DOWN");
 
     // Conditional update guarantee karta hai ki ek round sirf 1 baar resolve ho.
     const claimed = await tx.btcRound.updateMany({
@@ -115,4 +124,36 @@ export async function resolveStaleRounds(
     if (res) results.push(res);
   }
   return results;
+}
+
+export async function getRoundPool(roundId: string | null): Promise<BtcRoundPool> {
+  const pool: BtcRoundPool = {
+    roundId,
+    upAmountCents: 0,
+    downAmountCents: 0,
+    upCount: 0,
+    downCount: 0,
+  };
+  if (!roundId) return pool;
+
+  const rows = await prisma.btcPick.groupBy({
+    by: ["side"],
+    where: { roundId },
+    _sum: { amountCents: true },
+    _count: { _all: true },
+  });
+
+  for (const row of rows) {
+    const amount = row._sum.amountCents ?? 0;
+    const count = row._count._all;
+    if (row.side === "UP") {
+      pool.upAmountCents = amount;
+      pool.upCount = count;
+    } else {
+      pool.downAmountCents = amount;
+      pool.downCount = count;
+    }
+  }
+
+  return pool;
 }

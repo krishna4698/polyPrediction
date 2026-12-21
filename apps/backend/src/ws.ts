@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from "ws";
 import type { Server } from "http";
 import { Redis } from "ioredis";
-import { onBtcRoundResolved, onBtcTick } from "./modules/btc/btc.feed.js";
+import { onBtcPoolUpdate, onBtcRoundResolved, onBtcTick } from "./modules/btc/btc.feed.js";
 
 // Live-update WebSocket gateway (port 3000 ke /ws path pe attach hota hai):
 // 1. Browser connect hoke { type: "sub", channel: "market:..." / "user:..." / "btc:price" } bhejta hai.
@@ -64,6 +64,16 @@ export function attachWebsocket(server: Server) {
     }
   });
 
+  // Admin ko har BTC order / round rollover pe live UP vs DOWN pool totals bhejo.
+  onBtcPoolUpdate((pool) => {
+    const payload = JSON.stringify({ type: "btc_pool", channel: "btc:admin", ...pool });
+    for (const [socket, channels] of subscriptions) {
+      if (channels.has("btc:admin") && socket.readyState === WebSocket.OPEN) {
+        socket.send(payload);
+      }
+    }
+  });
+
   // Naya browser connect hone par uske sub/unsub messages handle karo aur close pe clean karo.
   wss.on("connection", (socket) => {
     subscriptions.set(socket, new Set());
@@ -71,6 +81,7 @@ export function attachWebsocket(server: Server) {
     socket.on("message", (raw) => {
       try {
         const msg = JSON.parse(raw.toString());
+        console.log("on connection, on message", msg)
         const channels = subscriptions.get(socket);
         if (!channels || typeof msg.channel !== "string") return;
         if (msg.type === "sub") channels.add(msg.channel);
@@ -79,7 +90,6 @@ export function attachWebsocket(server: Server) {
         /* ignore malformed client messages */
       }
     });
-
     socket.on("close", () => subscriptions.delete(socket));
     socket.on("error", () => socket.close());
   });

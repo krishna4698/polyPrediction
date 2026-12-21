@@ -30,6 +30,7 @@ dist-ssr
 
 # Locally generated learning guides
 output/pdf/redis-beginner-to-project-architecture-guide.pdf
+docs/websockets-guide/
 
 
 # Debug

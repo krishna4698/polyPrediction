@@ -67,6 +67,7 @@ export interface AuthUser {
   id: string;
   email: string;
   username: string;
+  role: "USER" | "ADMIN";
   usdBalance: number;
   lockedBalance: number;
 }

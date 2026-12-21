@@ -1,7 +1,13 @@
 import type { Request, Response } from "express";
 import { prisma } from "db";
-import { getBtcSnapshot } from "./btc.feed.js";
-import { btcOrderSchema } from "./btc.shema.js";
+import {
+  emitBtcPoolUpdate,
+  getBtcSnapshot,
+  getRoundOverride,
+  setRoundOverride,
+} from "./btc.feed.js";
+import { getRoundPool } from "./btc.round.js";
+import { btcOrderSchema, btcOverrideSchema } from "./btc.shema.js";
 
 const LOCK_LAST_MS = 10_000;
 const TX_OPTIONS = { maxWait: 15_000, timeout: 20_000 };
@@ -17,6 +23,35 @@ class BtcOrderError extends Error {
 
 export const getLiveBtc = (_req: Request, res: Response) => {
   return res.json(getBtcSnapshot());
+};
+
+export const getAdminLiveBtc = async (_req: Request, res: Response) => {
+  try {
+    const snapshot = getBtcSnapshot();
+    const pool = await getRoundPool(snapshot.roundId);
+    return res.json({
+      ...snapshot,
+      pool,
+      overrideSide: getRoundOverride(snapshot.roundId),
+    });
+  } catch (err) {
+    console.error("Failed to fetch admin BTC live state:", err);
+    return res.status(500).json({ message: "Failed to load BTC admin data" });
+  }
+};
+
+export const setAdminBtcOverride = (req: Request, res: Response) => {
+  const parsed = btcOverrideSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: "Invalid override data" });
+  }
+
+  const { roundId, side } = parsed.data;
+  if (!setRoundOverride(roundId, side)) {
+    return res.status(400).json({ message: "Round is not the active open round" });
+  }
+
+  return res.json({ roundId, overrideSide: side });
 };
 
 export const createBtcOrder = async (req: Request, res: Response) => {
@@ -69,6 +104,7 @@ export const createBtcOrder = async (req: Request, res: Response) => {
       });
     }, TX_OPTIONS);
 
+    void getRoundPool(pick.roundId).then(emitBtcPoolUpdate).catch(() => {});
     return res.status(201).json({ pick });
   } catch (err) {
     if (err instanceof BtcOrderError) {

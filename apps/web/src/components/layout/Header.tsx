@@ -10,6 +10,7 @@ export function Header({
 }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   return (
     <header className="sticky top-0 z-20 border-b border-[#1f242b] bg-[#0b0e11]/95 backdrop-blur">
@@ -59,6 +60,19 @@ export function Header({
         >
           Deposit
         </Link>
+
+        {user?.role === "ADMIN" && (
+          <Link
+            to="/admin"
+            className={`hidden whitespace-nowrap text-sm font-semibold transition sm:block ${
+              pathname === "/admin"
+                ? "text-white"
+                : "text-gray-400 hover:text-white"
+            }`}
+          >
+            Admin
+          </Link>
+        )}
 
         <BalancePill onClick={() => navigate("/positions")} />
         <AuthButtons />
