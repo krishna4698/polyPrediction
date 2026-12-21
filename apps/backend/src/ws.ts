@@ -81,6 +81,7 @@ export function attachWebsocket(server: Server) {
     socket.on("message", (raw) => {
       try {
         const msg = JSON.parse(raw.toString());
+        console.log("on connection, on message", msg)
         const channels = subscriptions.get(socket);
         if (!channels || typeof msg.channel !== "string") return;
         if (msg.type === "sub") channels.add(msg.channel);
@@ -89,7 +90,6 @@ export function attachWebsocket(server: Server) {
         /* ignore malformed client messages */
       }
     });
-
     socket.on("close", () => subscriptions.delete(socket));
     socket.on("error", () => socket.close());
   });

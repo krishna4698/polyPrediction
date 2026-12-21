@@ -1,8 +1,38 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BtcPoint } from "../../api";
 import { BtcPriceChart } from "../../components/btcUpDown/BtcPriceChart";
 import { subscribeBtc, subscribeBtcAdmin, type BtcPoolUpdate } from "../../ws";
-import { getAdminBtcLive } from "../adminApi";
+import {
+  getAdminBtcLive,
+  setAdminBtcOverride,
+  type BtcOverrideSide,
+} from "../adminApi";
+
+const OVERRIDE_OPTIONS: readonly {
+  side: BtcOverrideSide;
+  label: string;
+  activeClass: string;
+  idleHover: string;
+}[] = [
+  {
+    side: null,
+    label: "Auto",
+    activeClass: "bg-[#2172e5] text-white",
+    idleHover: "hover:text-white",
+  },
+  {
+    side: "UP",
+    label: "Force Up",
+    activeClass: "bg-[#1ca35a] text-white",
+    idleHover: "hover:text-[#3fcf8e]",
+  },
+  {
+    side: "DOWN",
+    label: "Force Down",
+    activeClass: "bg-[#c43d2c] text-white",
+    idleHover: "hover:text-[#ff6b54]",
+  },
+];
 
 function emptyPool(roundId: string | null): BtcPoolUpdate {
   return {
@@ -44,8 +74,11 @@ export function AdminBtcMonitor() {
   const [roundId, setRoundId] = useState<string | null>(null);
   const [roundEnd, setRoundEnd] = useState(0);
   const [pool, setPool] = useState<BtcPoolUpdate>(() => emptyPool(null));
+  const [overrideSide, setOverrideSide] = useState<BtcOverrideSide>(null);
+  const [savingOverride, setSavingOverride] = useState(false);
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [error, setError] = useState<string | null>(null);
+  const lastRoundIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -53,12 +86,14 @@ export function AdminBtcMonitor() {
     getAdminBtcLive()
       .then((snap) => {
         if (!alive) return;
+        lastRoundIdRef.current = snap.roundId;
         setHistory(snap.history);
         setPriceToBeat(snap.priceToBeat);
         setCurrentPrice(snap.currentPrice);
         setRoundId(snap.roundId);
         setRoundEnd(snap.roundEnd);
         setPool(snap.pool);
+        setOverrideSide(snap.overrideSide);
         setError(null);
       })
       .catch((err) => {
@@ -73,6 +108,10 @@ export function AdminBtcMonitor() {
       setPriceToBeat(tick.priceToBeat);
       setRoundId(tick.roundId);
       setRoundEnd(tick.roundEnd);
+      if (tick.roundId !== lastRoundIdRef.current) {
+        lastRoundIdRef.current = tick.roundId;
+        setOverrideSide(null);
+      }
       setPool((prev) =>
         prev.roundId === tick.roundId ? prev : emptyPool(tick.roundId)
       );
@@ -104,6 +143,20 @@ export function AdminBtcMonitor() {
   const totalCents = pool.upAmountCents + pool.downAmountCents;
   const upPct = totalCents > 0 ? Math.round((pool.upAmountCents / totalCents) * 100) : 50;
   const downPct = totalCents > 0 ? 100 - upPct : 50;
+
+  async function handleOverride(nextSide: BtcOverrideSide) {
+    if (!roundId || savingOverride) return;
+    setSavingOverride(true);
+    setError(null);
+    try {
+      const res = await setAdminBtcOverride({ roundId, side: nextSide });
+      setOverrideSide(res.overrideSide);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update round override");
+    } finally {
+      setSavingOverride(false);
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -241,6 +294,35 @@ export function AdminBtcMonitor() {
               <div className="mt-1 text-2xl font-bold text-white">
                 {fmtCents(pool.downAmountCents)}
               </div>
+            </div>
+          </div>
+
+          <div className="mt-4 border-t border-[#1f242b] pt-4">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-xs font-semibold text-gray-300">
+                Round Result Override
+              </span>
+              <span className="text-[11px] text-gray-500">
+                {overrideSide ? `Locked: ${overrideSide}` : "Auto (Price)"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {OVERRIDE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  disabled={!roundId || savingOverride}
+                  onClick={() => handleOverride(opt.side)}
+                  className={`rounded-lg py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                    overrideSide === opt.side
+                      ? opt.activeClass
+                      : `border border-[#1f242b] bg-[#0b0e11] text-gray-400 ${opt.idleHover}`
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
 

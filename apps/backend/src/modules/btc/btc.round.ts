@@ -46,7 +46,8 @@ export async function ensureRound(
 // sabhi winners ka User.usdBalance update karta hai.
 export async function resolveRound(
   roundStart: number,
-  endPriceUsd: number
+  endPriceUsd: number,
+  overrideSide?: "UP" | "DOWN"
 ): Promise<ResolvedRoundResult | null> {
   const endPriceCents = toCents(endPriceUsd);
 
@@ -58,7 +59,7 @@ export async function resolveRound(
     if (!round || round.status !== "OPEN") return null;
 
     const winningSide =
-      endPriceCents >= round.startPriceCents ? "UP" : "DOWN";
+      overrideSide ?? (endPriceCents >= round.startPriceCents ? "UP" : "DOWN");
 
     // Conditional update guarantee karta hai ki ek round sirf 1 baar resolve ho.
     const claimed = await tx.btcRound.updateMany({
